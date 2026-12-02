@@ -32,6 +32,7 @@ import {
 } from "recharts";
 import { trpc } from "@/providers/trpc";
 import { formatNaira } from "@contracts/money";
+import { ORDER_SOURCES, ORDER_SOURCE_LABEL, type OrderSource } from "@contracts/partners";
 import { printProfitLoss, printTableReport } from "../lib/printReport";
 import { downloadCsv } from "../lib/csv";
 
@@ -325,6 +326,7 @@ type Filters = {
   range: { from: string; to: string };
   staffId: number | null;
   method: Method | null;
+  channel: OrderSource | null;
 };
 
 function filterSuffix(f: Filters, staffList?: { id: number; name: string; staffCode: string }[]) {
@@ -334,12 +336,13 @@ function filterSuffix(f: Filters, staffList?: { id: number; name: string; staffC
     parts.push(`staff: ${s ? `${s.name} (${s.staffCode})` : `#${f.staffId}`}`);
   }
   if (f.method) parts.push(`method: ${METHOD_LABEL[f.method]}`);
+  if (f.channel) parts.push(`channel: ${ORDER_SOURCE_LABEL[f.channel]}`);
   return parts.join(" · ");
 }
 
 /* ─── Overview: the classic dashboard, filter-aware ─── */
 function OverviewPanel({ filters }: { filters: Filters }) {
-  const input = { ...filters.range, staffId: filters.staffId, method: filters.method };
+  const input = { ...filters.range, staffId: filters.staffId, method: filters.method, channel: filters.channel };
   const overview = trpc.reports.overview.useQuery(input);
   const topItems = trpc.reports.topItems.useQuery({ ...input, limit: 10 });
   const payments = trpc.reports.paymentMethods.useQuery(input);
@@ -468,6 +471,7 @@ function DailySection({ filters }: { filters: Filters }) {
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
   });
   return (
     <Section icon={<TrendingUp className="h-4 w-4" strokeWidth={2} />} title="Daily revenue">
@@ -509,6 +513,7 @@ function HoursSection({ filters }: { filters: Filters }) {
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
   });
   return (
     <Section icon={<Clock3 className="h-4 w-4" strokeWidth={2} />} title="Peak hours">
@@ -549,6 +554,7 @@ function DailyPanel({ filters, staffList }: { filters: Filters; staffList?: { id
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
   });
   const days = daily.data?.days ?? [];
   return (
@@ -605,6 +611,7 @@ function ItemsPanel({ filters, staffList }: { filters: Filters; staffList?: { id
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
     limit: 50,
   });
   const items = (q.data?.items ?? []).filter((i) =>
@@ -665,6 +672,7 @@ function CategoriesPanel({ filters, staffList }: { filters: Filters; staffList?:
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
   });
   const cats = q.data?.categories ?? [];
   const max = Math.max(1, ...cats.map((c) => c.revenueKobo));
@@ -711,6 +719,7 @@ function PaymentsPanel({ filters, staffList }: { filters: Filters; staffList?: {
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
   });
   const methods = q.data?.methods ?? [];
   const max = Math.max(1, ...methods.map((m) => m.totalKobo));
@@ -757,6 +766,7 @@ function StaffPanel({ filters, staffList }: { filters: Filters; staffList?: { id
     ...filters.range,
     staffId: filters.staffId,
     method: filters.method,
+    channel: filters.channel,
   });
   const staff = q.data?.staff ?? [];
   return (
@@ -1732,12 +1742,13 @@ export default function ReportsPage() {
   const [report, setReport] = useState<ReportKey>("overview");
   const [staffId, setStaffId] = useState<number | null>(null);
   const [method, setMethod] = useState<Method | null>(null);
+  const [channel, setChannel] = useState<OrderSource | null>(null);
 
   const range = useMemo(
     () => rangeFor(rangeKey, customFrom, customTo),
     [rangeKey, customFrom, customTo],
   );
-  const filters: Filters = useMemo(() => ({ range, staffId, method }), [range, staffId, method]);
+  const filters: Filters = useMemo(() => ({ range, staffId, method, channel }), [range, staffId, method, channel]);
 
   const staffListQ = trpc.reports.staffList.useQuery();
   const staffList = staffListQ.data?.staff;
@@ -1854,12 +1865,29 @@ export default function ReportsPage() {
             ))}
           </select>
         </div>
-        {(staffId != null || method != null) && (
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-royal-dim">Channel</p>
+          <select
+            value={channel ?? ""}
+            onChange={(e) => setChannel(e.target.value === "" ? null : (e.target.value as OrderSource))}
+            className={selectCls}
+            data-testid="channel-filter"
+          >
+            <option value="">All channels</option>
+            {ORDER_SOURCES.map((c) => (
+              <option key={c} value={c}>
+                {ORDER_SOURCE_LABEL[c]}
+              </option>
+            ))}
+          </select>
+        </div>
+        {(staffId != null || method != null || channel != null) && (
           <button
             type="button"
             onClick={() => {
               setStaffId(null);
               setMethod(null);
+              setChannel(null);
             }}
             className="mt-3 border border-royal-line px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim transition-colors hover:text-royal-cream"
             data-testid="filters-clear"

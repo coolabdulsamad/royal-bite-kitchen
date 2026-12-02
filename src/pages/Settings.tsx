@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { NavLink } from "react-router";
 import {
   ArrowRight,
+  Globe,
   Landmark,
   Loader2,
   ScrollText,
@@ -15,6 +16,8 @@ import {
 } from "@contracts/settings";
 import type { ExpenseApprovalPolicy } from "@contracts/money";
 import { useAuth } from "@/lib/auth";
+import { usePerms } from "@/lib/perms";
+import { formatNaira } from "@contracts/money";
 
 type SettingsData = BusinessSettings & { expenseApproval: ExpenseApprovalPolicy };
 
@@ -189,8 +192,188 @@ function ExpenseApprovalSection({ initial }: { initial: ExpenseApprovalPolicy })
   );
 }
 
-export default function SettingsPage() {
-  const settingsQuery = trpc.settings.get.useQuery();
+/** Online ordering (web shop / WhatsApp) — ordering domain: view reads, manage edits. */
+function OrderingSection() {
+  const perms = usePerms();
+  const canManage = perms.has("ordering", "manage");
+  const utils = trpc.useUtils();
+  const query = trpc.ordering.settings.useQuery();
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [pickup, setPickup] = useState<boolean | null>(null);
+  const [delivery, setDelivery] = useState<boolean | null>(null);
+  const [whatsapp, setWhatsapp] = useState<boolean | null>(null);
+  const [hours, setHours] = useState<string | null>(null);
+  const [minOrder, setMinOrder] = useState<string | null>(null);
+  const [deliveryFee, setDeliveryFee] = useState<string | null>(null);
+  const [prepNotice, setPrepNotice] = useState<string | null>(null);
+
+  const data = query.data;
+  const save = trpc.ordering.update.useMutation({
+    onSuccess: (updated) => {
+      utils.ordering.settings.setData(undefined, updated);
+      setNotice({ kind: "ok", text: "Ordering settings saved — the web shop picks them up immediately." });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  if (!data) {
+    return (
+      <div className="mt-12 border border-royal-line p-6" data-testid="ordering-section">
+        <p className={`${sectionTitle} flex items-center gap-2`}>
+          <Globe className="h-3.5 w-3.5" /> Online ordering · web &amp; WhatsApp
+        </p>
+        <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        </p>
+      </div>
+    );
+  }
+
+  const vEnabled = enabled ?? data.enabled;
+  const vPickup = pickup ?? data.pickupEnabled;
+  const vDelivery = delivery ?? data.deliveryEnabled;
+  const vWhatsapp = whatsapp ?? data.whatsappEnabled;
+  const vHours = hours ?? data.hours;
+  const vMinOrder = minOrder ?? (data.minOrderKobo > 0 ? String(data.minOrderKobo / 100) : "");
+  const vDeliveryFee = deliveryFee ?? (data.deliveryFeeKobo > 0 ? String(data.deliveryFeeKobo / 100) : "");
+  const vPrepNotice = prepNotice ?? String(data.prepNoticeMinutes);
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    save.mutate({
+      enabled: vEnabled,
+      pickupEnabled: vPickup,
+      deliveryEnabled: vDelivery,
+      whatsappEnabled: vWhatsapp,
+      hours: vHours,
+      minOrderNaira: Number(vMinOrder) || 0,
+      deliveryFeeNaira: Number(vDeliveryFee) || 0,
+      prepNoticeMinutes: Math.round(Number(vPrepNotice) || 0),
+    });
+  }
+
+  const toggles: { label: string; hint: string; value: boolean; set: (v: boolean) => void; testid: string }[] = [
+    { label: "Web ordering", hint: "Customers can browse the menu and order on the public web page", value: vEnabled, set: setEnabled, testid: "ordering-enabled" },
+    { label: "Pickup orders", hint: "Customers collect at the counter", value: vPickup, set: setPickup, testid: "ordering-pickup" },
+    { label: "Delivery orders", hint: "Customers enter an address and pay the delivery fee", value: vDelivery, set: setDelivery, testid: "ordering-delivery" },
+    { label: "WhatsApp ordering", hint: "Customers order by chatting with the WhatsApp business number", value: vWhatsapp, set: setWhatsapp, testid: "ordering-whatsapp" },
+  ];
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-12 border border-royal-line p-6"
+      data-testid="ordering-section"
+    >
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <Globe className="h-3.5 w-3.5" /> Online ordering · web &amp; WhatsApp
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        These switches control the customer-facing ordering channels. Turning{" "}
+        <span className="text-royal-cream">Web ordering</span> on publishes the
+        live menu on the public ordering page; the other channels can be
+        toggled independently.{" "}
+        {!canManage && (
+          <span className="text-amber-300">You have view-only access — an admin can change these.</span>
+        )}
+      </p>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        {toggles.map((t) => (
+          <label key={t.testid} className="flex cursor-pointer items-start gap-3 border border-royal-line/60 p-4">
+            <input
+              data-testid={t.testid}
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-[#9333EA]"
+              checked={t.value}
+              disabled={!canManage}
+              onChange={(e) => t.set(e.target.checked)}
+            />
+            <span>
+              <span className="block text-sm font-semibold text-royal-cream">{t.label}</span>
+              <span className="mt-0.5 block text-xs text-royal-dim">{t.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="mt-6 grid gap-5 sm:grid-cols-2">
+        <label className="block">
+          <span className={labelCls}>Ordering hours</span>
+          <input
+            data-testid="ordering-hours"
+            className={inputCls}
+            value={vHours}
+            disabled={!canManage}
+            onChange={(e) => setHours(e.target.value)}
+            placeholder="e.g. 09:00 – 21:00 (empty = always open)"
+          />
+        </label>
+        <label className="block">
+          <span className={labelCls}>Preparation notice (minutes)</span>
+          <input
+            data-testid="ordering-prep-notice"
+            className={inputCls}
+            value={vPrepNotice}
+            disabled={!canManage}
+            onChange={(e) => setPrepNotice(e.target.value.replace(/[^0-9]/g, ""))}
+            inputMode="numeric"
+          />
+        </label>
+        <label className="block">
+          <span className={labelCls}>Minimum order (₦)</span>
+          <input
+            data-testid="ordering-min-order"
+            className={inputCls}
+            value={vMinOrder}
+            disabled={!canManage}
+            onChange={(e) => setMinOrder(e.target.value.replace(/[^0-9.]/g, ""))}
+            placeholder="0"
+            inputMode="decimal"
+          />
+          <span className="mt-1 block text-xs text-royal-dim/70">0 or empty = no minimum.</span>
+        </label>
+        <label className="block">
+          <span className={labelCls}>Delivery fee (₦)</span>
+          <input
+            data-testid="ordering-delivery-fee"
+            className={inputCls}
+            value={vDeliveryFee}
+            disabled={!canManage}
+            onChange={(e) => setDeliveryFee(e.target.value.replace(/[^0-9.]/g, ""))}
+            placeholder="0"
+            inputMode="decimal"
+          />
+          <span className="mt-1 block text-xs text-royal-dim/70">
+            Current: {formatNaira((Number(vDeliveryFee) || 0) * 100)}
+          </span>
+        </label>
+      </div>
+      {notice && (
+        <p
+          data-testid="ordering-notice"
+          className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+        >
+          {notice.text}
+        </p>
+      )}
+      {canManage && (
+        <button
+          data-testid="ordering-save"
+          type="submit"
+          disabled={save.isPending}
+          className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+        >
+          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+          Save ordering settings
+        </button>
+      )}
+    </form>
+  );
+}
+
+export default function SettingsPage() {  const settingsQuery = trpc.settings.get.useQuery();
 
   if (!settingsQuery.data) {
     return (
@@ -207,6 +390,7 @@ export default function SettingsPage() {
 
 function SettingsForm({ initial }: { initial: SettingsData }) {
   const { user } = useAuth();
+  const perms = usePerms();
   const utils = trpc.useUtils();
   const updateMutation = trpc.settings.update.useMutation({
     onSuccess: (data) => {
@@ -354,6 +538,9 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
       {user?.role === "superadmin" && (
         <ExpenseApprovalSection initial={initial.expenseApproval} />
       )}
+
+      {/* online ordering — ordering domain (view reads, manage edits) */}
+      {perms.has("ordering", "view") && <OrderingSection />}
 
       {/* management shortcuts */}
       <p className={`${sectionTitle} mt-12`}>More to manage</p>

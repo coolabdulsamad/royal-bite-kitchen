@@ -458,7 +458,11 @@ function TicketCard({
               className={`border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] ${
                 order.source === "glovo"
                   ? "border-amber-400/50 text-amber-300"
-                  : "border-teal-400/50 text-teal-300"
+                  : order.source === "web"
+                    ? "border-violet-400/50 text-violet-300"
+                    : order.source === "whatsapp"
+                      ? "border-green-400/50 text-green-300"
+                      : "border-teal-400/50 text-teal-300"
               }`}
             >
               {ORDER_SOURCE_LABEL[order.source]}

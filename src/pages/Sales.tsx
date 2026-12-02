@@ -12,6 +12,7 @@ import { trpc } from "@/providers/trpc";
 import { printerManager } from "@/lib/printing/printer";
 import { formatNaira } from "@contracts/money";
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@contracts/payments";
+import { ORDER_SOURCES, ORDER_SOURCE_LABEL, type OrderSource } from "@contracts/partners";
 import { usePerms } from "@/lib/perms";
 import { ReceiptPaper } from "./pos/ReceiptView";
 import type { CompletedSaleResult } from "./pos/PaymentModal";
@@ -71,6 +72,7 @@ export default function SalesPage() {
   const [receipt, setReceipt] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [method, setMethod] = useState<PaymentMethod | "">("");
+  const [channel, setChannel] = useState<OrderSource | "">("");
   const [staffId, setStaffId] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -81,6 +83,7 @@ export default function SalesPage() {
     receipt: receipt.trim() || undefined,
     status,
     method: method || undefined,
+    channel: channel || undefined,
     staffId: canSeeAll ? staffId : undefined,
     page,
     pageSize: 25,
@@ -113,6 +116,22 @@ export default function SalesPage() {
               className="w-full border border-royal-line bg-transparent py-2.5 pl-10 pr-4 text-sm text-royal-cream placeholder:text-royal-dim/50 focus:border-royal-accent focus:outline-none"
             />
           </div>
+          <select
+            value={channel}
+            onChange={(e) => {
+              setChannel(e.target.value as OrderSource | "");
+              resetPage();
+            }}
+            className="border border-royal-line bg-royal-bg px-3 py-2.5 text-sm text-royal-cream focus:border-royal-accent focus:outline-none"
+            data-testid="channel-filter"
+          >
+            <option value="">All channels</option>
+            {ORDER_SOURCES.map((c) => (
+              <option key={c} value={c}>
+                {ORDER_SOURCE_LABEL[c]}
+              </option>
+            ))}
+          </select>
           {canSeeAll && (
             <select
               value={staffId ?? ""}
