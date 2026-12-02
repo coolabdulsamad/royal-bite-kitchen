@@ -257,6 +257,8 @@ export const stockMovements = mysqlTable("stock_movements", {
   balanceAfterMilli: int("balance_after_milli").notNull(),
   /** Restock cost, informational for now — feeds expenses in a later step. */
   totalCostKobo: int("total_cost_kobo"),
+  /** Unit cost (kobo per unit) snapshot at movement time — powers COGS. */
+  unitCostKobo: int("unit_cost_kobo"),
   note: varchar("note", { length: 255 }),
   staffId: bigint("staff_id", { mode: "number", unsigned: true })
     .notNull()

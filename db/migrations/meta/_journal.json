@@ -141,6 +141,13 @@
       "when": 1795961600000,
       "tag": "0019_rapid_payroll",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1795900000000,
+      "tag": "0020_profit_cogs",
+      "breakpoints": true
     }
   ]
 }

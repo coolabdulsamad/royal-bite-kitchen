@@ -131,6 +131,10 @@ export const stockRouter = createRouter({
             type: "adjustment",
             deltaMilli: openingMilli,
             balanceAfterMilli: openingMilli,
+            unitCostKobo:
+              input.costPerUnit !== null && input.costPerUnit !== undefined
+                ? nairaToKobo(input.costPerUnit)
+                : null,
             note: "Opening stock",
             staffId: ctx.staff.sub,
           });
@@ -267,6 +271,12 @@ export const stockRouter = createRouter({
           });
         }
         const balanceAfterMilli = item.quantityMilli + deltaMilli;
+        // Unit-cost snapshot — COGS reads THIS, never the item's current cost,
+        // so later price changes never rewrite history.
+        const unitCostKobo =
+          input.type === "restock" && input.totalCost !== undefined
+            ? Math.round(nairaToKobo(input.totalCost) / input.quantity)
+            : item.costPerUnitKobo;
         await tx.insert(stockMovements).values({
           itemId: input.itemId,
           type: input.type,
@@ -274,6 +284,7 @@ export const stockRouter = createRouter({
           balanceAfterMilli,
           totalCostKobo:
             input.totalCost !== undefined ? nairaToKobo(input.totalCost) : null,
+          unitCostKobo,
           note: input.note || null,
           staffId: ctx.staff.sub,
         });
@@ -321,6 +332,7 @@ export const stockRouter = createRouter({
           type: "adjustment",
           deltaMilli: newMilli - item.quantityMilli,
           balanceAfterMilli: newMilli,
+          unitCostKobo: item.costPerUnitKobo,
           note: input.note,
           staffId: ctx.staff.sub,
         });
@@ -449,6 +461,7 @@ export const stockRouter = createRouter({
             deltaMilli: stockMovements.deltaMilli,
             balanceAfterMilli: stockMovements.balanceAfterMilli,
             totalCostKobo: stockMovements.totalCostKobo,
+            unitCostKobo: stockMovements.unitCostKobo,
             note: stockMovements.note,
             createdAt: stockMovements.createdAt,
             staffId: stockMovements.staffId,

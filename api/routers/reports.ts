@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { createRouter } from "../middleware";
 import { permProcedure } from "../auth/guards";
 import { getDb } from "../queries/connection";
@@ -7,9 +7,12 @@ import {
   categories,
   expenses,
   menuItems,
+  payrollRuns,
   saleItems,
   salePayments,
   sales,
+  stockItems,
+  stockMovements,
   users,
 } from "@db/schema";
 
@@ -271,6 +274,183 @@ export const reportsRouter = createRouter({
         totalKobo: Number(r.totalKobo),
         count: Number(r.count),
       })),
+    };
+  }),
+
+  /**
+   * COGS — cost of the stock the kitchen actually consumed (usage) plus what
+   * was lost (waste), valued at each movement's unit-cost SNAPSHOT. Without
+   * recipes, consumption is the honest COGS proxy: food used = food sold.
+   */
+  cogs: permProcedure("reports", "view").input(rangeInput).query(async ({ input }) => {
+    const db = getDb();
+    const { fromStart, toEnd } = rangeBounds(input);
+    const inRange = and(
+      gte(stockMovements.createdAt, fromStart),
+      lt(stockMovements.createdAt, toEnd),
+    );
+    const rows = await db
+      .select({
+        itemId: stockItems.id,
+        itemName: stockItems.name,
+        unit: stockItems.unit,
+        usageMilli: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} = 'usage' THEN -${stockMovements.deltaMilli} ELSE 0 END), 0)`,
+        wasteMilli: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} = 'waste' THEN -${stockMovements.deltaMilli} ELSE 0 END), 0)`,
+        usageCostKobo: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} = 'usage' THEN -${stockMovements.deltaMilli} * coalesce(${stockMovements.unitCostKobo}, 0) / 1000 ELSE 0 END), 0)`,
+        wasteCostKobo: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} = 'waste' THEN -${stockMovements.deltaMilli} * coalesce(${stockMovements.unitCostKobo}, 0) / 1000 ELSE 0 END), 0)`,
+        unpricedMilli: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} IN ('usage','waste') AND ${stockMovements.unitCostKobo} IS NULL THEN -${stockMovements.deltaMilli} ELSE 0 END), 0)`,
+      })
+      .from(stockMovements)
+      .innerJoin(stockItems, eq(stockItems.id, stockMovements.itemId))
+      .where(and(inRange, sql`${stockMovements.type} IN ('usage','waste')`))
+      .groupBy(stockItems.id, stockItems.name, stockItems.unit)
+      .orderBy(
+        desc(sql`coalesce(sum(CASE WHEN ${stockMovements.type} IN ('usage','waste') THEN -${stockMovements.deltaMilli} * coalesce(${stockMovements.unitCostKobo}, 0) / 1000 ELSE 0 END), 0)`),
+        desc(stockItems.name),
+      );
+    const items = rows.map((r) => ({
+      itemId: r.itemId,
+      itemName: r.itemName,
+      unit: r.unit,
+      usageMilli: Number(r.usageMilli),
+      wasteMilli: Number(r.wasteMilli),
+      usageCostKobo: Math.round(Number(r.usageCostKobo)),
+      wasteCostKobo: Math.round(Number(r.wasteCostKobo)),
+      unpricedMilli: Number(r.unpricedMilli),
+    }));
+    return {
+      items,
+      usageCostKobo: items.reduce((s, r) => s + r.usageCostKobo, 0),
+      wasteCostKobo: items.reduce((s, r) => s + r.wasteCostKobo, 0),
+      cogsKobo: items.reduce((s, r) => s + r.usageCostKobo + r.wasteCostKobo, 0),
+    };
+  }),
+
+  /**
+   * Profit & loss for the range: net sales − COGS − waste − expenses −
+   * payroll (paid runs whose paidAt falls in the range).
+   */
+  profitAndLoss: permProcedure("reports", "view").input(rangeInput).query(async ({ input }) => {
+    const db = getDb();
+    const { fromStart, toEnd } = rangeBounds(input);
+
+    const [[saleRow], [returnRow], expenseRows, [payrollRow], [cogsRow]] = await Promise.all([
+      db
+        .select({
+          revenueKobo: sql<number>`coalesce(sum(${sales.totalKobo}), 0)`,
+          salesCount: sql<number>`count(*)`,
+        })
+        .from(sales)
+        .where(salesInRange(fromStart, toEnd)),
+      db
+        .select({ returnsKobo: sql<number>`coalesce(sum(${sales.totalKobo}), 0)`, n: sql<number>`count(*)` })
+        .from(sales)
+        .where(
+          and(
+            isNotNull(sales.returnedAt),
+            gte(sales.soldAt, fromStart),
+            lt(sales.soldAt, toEnd),
+          ),
+        ),
+      db
+        .select({
+          category: expenses.category,
+          totalKobo: sql<number>`coalesce(sum(${expenses.amountKobo}), 0)`,
+          count: sql<number>`count(*)`,
+        })
+        .from(expenses)
+        .where(
+          and(
+            isNull(expenses.voidedAt),
+            eq(expenses.status, "approved"),
+            gte(expenses.expenseAt, fromStart),
+            lt(expenses.expenseAt, toEnd),
+          ),
+        )
+        .groupBy(expenses.category)
+        .orderBy(desc(sql`sum(${expenses.amountKobo})`)),
+      db
+        .select({ payrollKobo: sql<number>`coalesce(sum(${payrollRuns.totalKobo}), 0)`, runs: sql<number>`count(*)` })
+        .from(payrollRuns)
+        .where(
+          and(
+            eq(payrollRuns.status, "paid"),
+            gte(payrollRuns.paidAt, fromStart),
+            lt(payrollRuns.paidAt, toEnd),
+          ),
+        ),
+      db
+        .select({
+          usageCostKobo: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} = 'usage' THEN -${stockMovements.deltaMilli} * coalesce(${stockMovements.unitCostKobo}, 0) / 1000 ELSE 0 END), 0)`,
+          wasteCostKobo: sql<number>`coalesce(sum(CASE WHEN ${stockMovements.type} = 'waste' THEN -${stockMovements.deltaMilli} * coalesce(${stockMovements.unitCostKobo}, 0) / 1000 ELSE 0 END), 0)`,
+        })
+        .from(stockMovements)
+        .where(
+          and(
+            gte(stockMovements.createdAt, fromStart),
+            lt(stockMovements.createdAt, toEnd),
+            sql`${stockMovements.type} IN ('usage','waste')`,
+          ),
+        ),
+    ]);
+
+    const revenueKobo = Number(saleRow?.revenueKobo ?? 0);
+    const salesCount = Number(saleRow?.salesCount ?? 0);
+    const returnsKobo = Number(returnRow?.returnsKobo ?? 0);
+    const cogsKobo = Math.round(Number(cogsRow?.usageCostKobo ?? 0));
+    const wasteKobo = Math.round(Number(cogsRow?.wasteCostKobo ?? 0));
+    const expenseCategories = expenseRows.map((r) => ({
+      category: r.category,
+      totalKobo: Number(r.totalKobo),
+      count: Number(r.count),
+    }));
+    const expensesKobo = expenseCategories.reduce((s, r) => s + r.totalKobo, 0);
+    const payrollKobo = Number(payrollRow?.payrollKobo ?? 0);
+    const grossProfitKobo = revenueKobo - cogsKobo;
+    const netProfitKobo = grossProfitKobo - wasteKobo - expensesKobo - payrollKobo;
+    return {
+      revenueKobo,
+      salesCount,
+      returnsKobo,
+      returnsCount: Number(returnRow?.n ?? 0),
+      cogsKobo,
+      grossProfitKobo,
+      grossMarginPct: revenueKobo > 0 ? Math.round((grossProfitKobo / revenueKobo) * 1000) / 10 : 0,
+      wasteKobo,
+      expenseCategories,
+      expensesKobo,
+      payrollKobo,
+      payrollRuns: Number(payrollRow?.runs ?? 0),
+      netProfitKobo,
+      netMarginPct: revenueKobo > 0 ? Math.round((netProfitKobo / revenueKobo) * 1000) / 10 : 0,
+    };
+  }),
+
+  /** Current stock on hand valued at each item's last known unit cost. */
+  stockValuation: permProcedure("reports", "view").query(async () => {
+    const db = getDb();
+    const rows = await db
+      .select({
+        id: stockItems.id,
+        name: stockItems.name,
+        unit: stockItems.unit,
+        quantityMilli: stockItems.quantityMilli,
+        costPerUnitKobo: stockItems.costPerUnitKobo,
+      })
+      .from(stockItems)
+      .where(eq(stockItems.active, true))
+      .orderBy(stockItems.name);
+    const items = rows.map((r) => ({
+      ...r,
+      valueKobo:
+        r.costPerUnitKobo !== null && r.quantityMilli > 0
+          ? Math.round((r.quantityMilli * r.costPerUnitKobo) / 1000)
+          : 0,
+    }));
+    return {
+      items,
+      totalValueKobo: items.reduce((s, r) => s + r.valueKobo, 0),
+      unpricedCount: items.filter((r) => r.costPerUnitKobo === null && r.quantityMilli > 0).length,
     };
   }),
 });

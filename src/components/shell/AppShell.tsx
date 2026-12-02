@@ -107,7 +107,7 @@ function SidebarFooter({
     >
       {!collapsed && (
         <p className="text-[10px] tracking-wide text-royal-dim/60">
-          v37 · Royal Bite Kitchen POS
+          v38 · Royal Bite Kitchen POS
         </p>
       )}
       {onToggle && (

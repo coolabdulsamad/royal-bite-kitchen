@@ -2,12 +2,15 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  Boxes,
   CalendarDays,
   CheckCircle2,
   Clock3,
   CreditCard,
   Info,
+  Layers,
   Loader2,
+  Printer,
   Receipt,
   Sparkles,
   TrendingUp,
@@ -28,6 +31,7 @@ import {
 } from "recharts";
 import { trpc } from "@/providers/trpc";
 import { formatNaira } from "@contracts/money";
+import { printProfitLoss } from "../lib/printReport";
 
 const ACCENT = "#C084FC";
 const PRIMARY = "#9333EA";
@@ -232,6 +236,9 @@ export default function ReportsPage() {
   const staff = trpc.reports.staff.useQuery(range);
   const hours = trpc.reports.hours.useQuery(range);
   const expenseCats = trpc.reports.expenseCategories.useQuery(range);
+  const profitLoss = trpc.reports.profitAndLoss.useQuery(range);
+  const cogs = trpc.reports.cogs.useQuery(range);
+  const valuation = trpc.reports.stockValuation.useQuery();
 
   const o = overview.data;
   const loading = overview.isLoading;
@@ -458,9 +465,171 @@ export default function ReportsPage() {
             </Section>
           </div>
 
+          <Section icon={<TrendingUp className="h-4 w-4" strokeWidth={2} />} title="Profit & loss">
+            <div className="mt-4 flex items-center justify-between gap-4">
+              <p className="text-[11px] text-royal-dim">
+                Revenue minus kitchen cost (COGS), waste, approved expenses and paid payroll.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  profitLoss.data &&
+                  printProfitLoss({
+                    from: range.from,
+                    to: range.to,
+                    pnl: profitLoss.data,
+                  })
+                }
+                className="flex items-center gap-2 border border-royal-line px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim transition-colors hover:text-royal-cream"
+                data-testid="pnl-print"
+              >
+                <Printer className="h-3.5 w-3.5" strokeWidth={2} />
+                Print
+              </button>
+            </div>
+            {(() => {
+              const p = profitLoss.data;
+              return (
+                <>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <KpiTile label="Revenue" value={formatNaira(p?.revenueKobo ?? 0)} testid="pnl-kpi-revenue" tone="accent" />
+                    <KpiTile label="COGS (kitchen usage)" value={formatNaira(p?.cogsKobo ?? 0)} testid="pnl-kpi-cogs" tone="red" />
+                    <KpiTile
+                      label={`Gross profit · ${(p?.grossMarginPct ?? 0).toFixed(1)}%`}
+                      value={formatNaira(p?.grossProfitKobo ?? 0)}
+                      testid="pnl-kpi-gross"
+                    />
+                    <KpiTile label="Waste (stock loss)" value={formatNaira(p?.wasteKobo ?? 0)} testid="pnl-kpi-waste" tone="red" />
+                    <KpiTile label="Expenses" value={formatNaira(p?.expensesKobo ?? 0)} testid="pnl-kpi-expenses" tone="red" />
+                    <KpiTile
+                      label={`Payroll · ${p?.payrollRuns ?? 0} paid run${(p?.payrollRuns ?? 0) === 1 ? "" : "s"}`}
+                      value={formatNaira(p?.payrollKobo ?? 0)}
+                      testid="pnl-kpi-payroll"
+                      tone="red"
+                    />
+                    <KpiTile
+                      label={`Net profit · ${(p?.netMarginPct ?? 0).toFixed(1)}%`}
+                      value={formatNaira(p?.netProfitKobo ?? 0)}
+                      testid="pnl-kpi-net"
+                      tone={(p?.netProfitKobo ?? 0) < 0 ? "red" : "accent"}
+                    />
+                    <KpiTile label="Returns" value={formatNaira(p?.returnsKobo ?? 0)} testid="pnl-kpi-returns" />
+                  </div>
+                  {(p?.expenseCategories ?? []).length > 0 && (
+                    <BarList
+                      testid="pnl-expenses"
+                      empty=""
+                      rows={(p?.expenseCategories ?? []).map((c) => ({
+                        label: c.category[0].toUpperCase() + c.category.slice(1),
+                        value: formatNaira(c.totalKobo),
+                        pct:
+                          c.totalKobo /
+                          Math.max(1, ...(p?.expenseCategories ?? []).map((x) => x.totalKobo)),
+                        sub: `${c.count} expense${c.count === 1 ? "" : "s"}`,
+                      }))}
+                    />
+                  )}
+                </>
+              );
+            })()}
+          </Section>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Section icon={<Boxes className="h-4 w-4" strokeWidth={2} />} title="Cost of goods (COGS)">
+              {(cogs.data?.items ?? []).length === 0 ? (
+                <p className="mt-4 text-sm text-royal-dim">No kitchen usage recorded in this period.</p>
+              ) : (
+                <>
+                  <div className="mt-4 divide-y divide-royal-line border border-royal-line" data-testid="cogs-table">
+                    <div className="grid grid-cols-[1fr_auto_auto_auto] gap-3 px-5 py-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim">
+                      <span>Item</span>
+                      <span className="text-right">Usage</span>
+                      <span className="text-right">Waste</span>
+                      <span className="text-right">Cost</span>
+                    </div>
+                    {(cogs.data?.items ?? []).map((it) => (
+                      <div
+                        key={it.itemId}
+                        className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-3 px-5 py-2.5"
+                        data-testid={`cogs-item-${it.itemId}`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-royal-cream">{it.itemName}</p>
+                          {it.unpricedMilli > 0 && (
+                            <p className="text-[10px] text-amber-300">unpriced qty {(it.unpricedMilli / 1000).toLocaleString()}</p>
+                          )}
+                        </div>
+                        <p className="text-right text-xs text-royal-dim">{(it.usageMilli / 1000).toLocaleString()}</p>
+                        <p className="text-right text-xs text-royal-dim">{(it.wasteMilli / 1000).toLocaleString()}</p>
+                        <p className="text-right text-sm font-semibold text-royal-accent">
+                          {formatNaira(it.usageCostKobo + it.wasteCostKobo)}
+                        </p>
+                      </div>
+                    ))}
+                    <div className="grid grid-cols-[1fr_auto_auto_auto] gap-3 border-t border-royal-line px-5 py-3">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim">Totals</span>
+                      <span className="text-right text-xs font-semibold text-royal-cream" data-testid="cogs-total-usage">
+                        {formatNaira(cogs.data?.usageCostKobo ?? 0)}
+                      </span>
+                      <span className="text-right text-xs font-semibold text-red-300" data-testid="cogs-total-waste">
+                        {formatNaira(cogs.data?.wasteCostKobo ?? 0)}
+                      </span>
+                      <span className="text-right text-sm font-bold text-royal-accent" data-testid="cogs-total">
+                        {formatNaira(cogs.data?.cogsKobo ?? 0)}
+                      </span>
+                    </div>
+                  </div>
+                  {(cogs.data?.items ?? []).some((it) => it.unpricedMilli > 0) && (
+                    <p className="mt-3 text-[11px] text-amber-300" data-testid="cogs-unpriced-note">
+                      Some movements have no unit price — set a cost on those stock items so COGS reflects them.
+                    </p>
+                  )}
+                </>
+              )}
+            </Section>
+
+            <Section icon={<Layers className="h-4 w-4" strokeWidth={2} />} title="Stock valuation">
+              {(valuation.data?.items ?? []).length === 0 ? (
+                <p className="mt-4 text-sm text-royal-dim">No active stock items.</p>
+              ) : (
+                <>
+                  <div className="mt-4 max-h-80 overflow-y-auto divide-y divide-royal-line border border-royal-line" data-testid="valuation-table">
+                    {(valuation.data?.items ?? []).map((it) => (
+                      <div key={it.id} className="flex items-center gap-4 px-5 py-2.5" data-testid={`valuation-item-${it.id}`}>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-royal-cream">{it.name}</p>
+                          <p className="text-[11px] text-royal-dim">
+                            {(it.quantityMilli / 1000).toLocaleString()} units
+                            {it.costPerUnitKobo != null ? ` · ${formatNaira(it.costPerUnitKobo)}/unit` : " · no cost set"}
+                          </p>
+                        </div>
+                        <p className="text-sm font-semibold text-royal-accent">{formatNaira(it.valueKobo)}</p>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between gap-4 border-t border-royal-line px-5 py-3">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim">
+                        Total stock value
+                      </span>
+                      <span className="text-sm font-bold text-royal-accent" data-testid="valuation-total">
+                        {formatNaira(valuation.data?.totalValueKobo ?? 0)}
+                      </span>
+                    </div>
+                  </div>
+                  {(valuation.data?.unpricedCount ?? 0) > 0 && (
+                    <p className="mt-3 text-[11px] text-amber-300" data-testid="valuation-unpriced-note">
+                      {valuation.data?.unpricedCount} priced-less item{valuation.data?.unpricedCount === 1 ? "" : "s"} with stock on
+                      hand are excluded from the total — set their unit cost to include them.
+                    </p>
+                  )}
+                </>
+              )}
+            </Section>
+          </div>
+
           <p className="flex items-center gap-2 text-[11px] text-royal-dim">
             <CalendarDays className="h-3.5 w-3.5" strokeWidth={2} />
-            Figures cover completed, non-returned sales between {range.from} and {range.to} inclusive.
+            Figures cover completed, non-returned sales between {range.from} and {range.to} inclusive. Profit &amp; loss
+            also reflects kitchen usage costs, waste, approved expenses and payroll paid in the period.
           </p>
         </>
       )}
