@@ -6,6 +6,7 @@ import {
   Globe,
   Landmark,
   Loader2,
+  MessageCircle,
   ScrollText,
   ShieldCheck,
   UserCog,
@@ -524,6 +525,273 @@ function PaymentsSection() {
   );
 }
 
+/**
+ * WhatsApp bot (Phase 5): Meta Cloud API credentials + welcome text
+ * (superadmin only), then the conversation log + open "talk to staff" flags
+ * for everyone with ordering:view. In dev mode (no live credentials) the log
+ * IS the outbox — every bot reply is recorded there instead of going to Meta.
+ */
+function WhatsappSection() {
+  const utils = trpc.useUtils();
+  const { user } = useAuth();
+  const perms = usePerms();
+  const settingsQ = trpc.ordering.whatsappSettings.useQuery(undefined, {
+    enabled: user?.role === "superadmin",
+  });
+  const logQ = trpc.ordering.whatsappLog.useQuery({ limit: 60 });
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [phoneNumberId, setPhoneNumberId] = useState<string | null>(null);
+  const [businessNumber, setBusinessNumber] = useState<string | null>(null);
+  const [verifyToken, setVerifyToken] = useState<string | null>(null);
+  const [welcomeText, setWelcomeText] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+
+  const save = trpc.ordering.updateWhatsapp.useMutation({
+    onSuccess: (updated) => {
+      utils.ordering.whatsappSettings.setData(undefined, updated);
+      setAccessToken("");
+      setAppSecret("");
+      setNotice({
+        kind: "ok",
+        text: updated.live
+          ? "WhatsApp settings saved — live Meta credentials are active."
+          : "WhatsApp settings saved — dev mode (replies are recorded in the log below).",
+      });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  const resolve = trpc.ordering.resolveWhatsappHelp.useMutation({
+    onSuccess: () => {
+      void utils.ordering.whatsappLog.invalidate();
+    },
+  });
+
+  const wa = settingsQ.data;
+  const canManage = perms.has("ordering", "manage");
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!wa) return;
+    setNotice(null);
+    save.mutate({
+      phoneNumberId: phoneNumberId ?? wa.phoneNumberId,
+      businessNumber: businessNumber ?? wa.businessNumber,
+      verifyToken: verifyToken ?? wa.verifyToken,
+      welcomeText: welcomeText ?? wa.welcomeText,
+      accessToken: accessToken.trim() || undefined,
+      appSecret: appSecret.trim() || undefined,
+    });
+  }
+
+  return (
+    <div className="mt-12 border border-royal-line p-6" data-testid="whatsapp-section">
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp ordering bot
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Customers order by chatting with the restaurant's WhatsApp number —
+        menu, cart and checkout all happen inside the chat, and the kitchen
+        board shows a <span className="text-emerald-400">WHATSAPP</span> badge.
+        Turn the channel on under Online ordering above.{" "}
+        {user?.role === "superadmin" && wa ? (
+          wa.live ? (
+            <span className="text-emerald-400">Live Meta credentials active.</span>
+          ) : (
+            <span className="text-amber-300">
+              Dev mode — no live credentials stored, so bot replies are
+              recorded in the log below instead of being sent to Meta.
+            </span>
+          )
+        ) : null}
+      </p>
+
+      {user?.role === "superadmin" && (
+        wa ? (
+          <form onSubmit={handleSubmit} className="mt-6">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <label className="block">
+                <span className={labelCls}>Business number (display)</span>
+                <input
+                  data-testid="wa-business-number"
+                  className={inputCls}
+                  value={businessNumber ?? wa.businessNumber}
+                  onChange={(e) => setBusinessNumber(e.target.value)}
+                  placeholder="+234 913 730 7649"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Meta phone number ID</span>
+                <input
+                  data-testid="wa-phone-number-id"
+                  className={inputCls}
+                  value={phoneNumberId ?? wa.phoneNumberId}
+                  onChange={(e) => setPhoneNumberId(e.target.value)}
+                  placeholder="e.g. 123456789012345"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Webhook verify token</span>
+                <input
+                  data-testid="wa-verify-token"
+                  className={inputCls}
+                  value={verifyToken ?? wa.verifyToken}
+                  onChange={(e) => setVerifyToken(e.target.value)}
+                  placeholder="Any secret phrase — paste the same one into Meta"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Meta access token</span>
+                <input
+                  data-testid="wa-access-token"
+                  className={inputCls}
+                  type="password"
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                  placeholder={wa.hasAccessToken ? wa.accessTokenMasked : "EAAG…"}
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-xs text-royal-dim/70">
+                  {wa.hasAccessToken
+                    ? `Stored: ${wa.accessTokenMasked} — fill in only to replace it.`
+                    : "Never shown after saving."}
+                </span>
+              </label>
+              <label className="block">
+                <span className={labelCls}>Meta app secret (webhook signature)</span>
+                <input
+                  data-testid="wa-app-secret"
+                  className={inputCls}
+                  type="password"
+                  value={appSecret}
+                  onChange={(e) => setAppSecret(e.target.value)}
+                  placeholder={wa.hasAppSecret ? wa.appSecretMasked : "From Meta app settings"}
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-xs text-royal-dim/70">
+                  {wa.hasAppSecret
+                    ? `Stored: ${wa.appSecretMasked} — fill in only to replace it.`
+                    : "Once set, unsigned webhook calls are rejected."}
+                </span>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className={labelCls}>Welcome message</span>
+                <textarea
+                  data-testid="wa-welcome-text"
+                  className={`${inputCls} min-h-20 resize-y`}
+                  value={welcomeText ?? wa.welcomeText}
+                  onChange={(e) => setWelcomeText(e.target.value)}
+                  maxLength={500}
+                />
+              </label>
+            </div>
+            {notice && (
+              <p
+                data-testid="wa-notice"
+                className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+              >
+                {notice.text}
+              </p>
+            )}
+            <button
+              data-testid="wa-save"
+              type="submit"
+              disabled={save.isPending}
+              className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+            >
+              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save WhatsApp settings
+            </button>
+          </form>
+        ) : (
+          <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+          </p>
+        )
+      )}
+
+      {/* talk-to-staff flags */}
+      {(logQ.data?.helpRequests.length ?? 0) > 0 && (
+        <div className="mt-8" data-testid="wa-help-list">
+          <p className={sectionTitle}>Customers asking for a person</p>
+          <div className="mt-3 divide-y divide-royal-line/50 border border-royal-line/60">
+            {logQ.data!.helpRequests.map((h) => (
+              <div
+                key={h.sessionId}
+                data-testid={`wa-help-${h.sessionId}`}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-royal-cream">+{h.phone}</p>
+                  <p className="text-xs text-royal-dim">
+                    {new Date(h.updatedAt).toLocaleString("en-NG")}
+                  </p>
+                </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    data-testid={`wa-help-resolve-${h.sessionId}`}
+                    onClick={() => resolve.mutate({ sessionId: h.sessionId })}
+                    disabled={resolve.isPending}
+                    className="border border-royal-line px-4 py-2 text-xs font-semibold text-royal-cream transition-colors hover:border-royal-accent disabled:opacity-50"
+                  >
+                    Mark handled
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* conversation log */}
+      <div className="mt-8 flex items-center justify-between">
+        <p className={sectionTitle}>Conversation log</p>
+        <button
+          type="button"
+          data-testid="wa-refresh"
+          onClick={() => void logQ.refetch()}
+          className="text-xs font-semibold text-royal-dim transition-colors hover:text-royal-accent"
+        >
+          Refresh
+        </button>
+      </div>
+      <div className="mt-3 max-h-96 overflow-y-auto border border-royal-line/60" data-testid="wa-log">
+        {!logQ.data ? (
+          <p className="px-4 py-6 text-sm text-royal-dim">Loading…</p>
+        ) : logQ.data.messages.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-royal-dim">
+            No WhatsApp messages yet — they'll appear here as customers chat with the bot.
+          </p>
+        ) : (
+          <div className="divide-y divide-royal-line/40">
+            {logQ.data.messages.map((m) => (
+              <div key={m.id} data-testid={`wa-msg-${m.id}`} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs font-semibold text-royal-dim">
+                    {m.direction === "in" ? "📩 Customer" : "📤 Bot"} · +{m.phone}
+                    {m.kind !== "text" ? ` · ${m.kind}` : ""}
+                  </p>
+                  <p className="text-[10px] text-royal-dim/70">
+                    {new Date(m.createdAt).toLocaleString("en-NG")}
+                  </p>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-royal-cream/90">
+                  {m.body.length > 300 ? `${m.body.slice(0, 300)}…` : m.body}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsPage() {  const settingsQuery = trpc.settings.get.useQuery();
 
   if (!settingsQuery.data) {
@@ -695,6 +963,9 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
 
       {/* online payments (Paystack) — superadmin only */}
       {user?.role === "superadmin" && <PaymentsSection />}
+
+      {/* WhatsApp bot — credentials superadmin-only; log for ordering:view */}
+      {perms.has("ordering", "view") && <WhatsappSection />}
 
       {/* management shortcuts */}
       <p className={`${sectionTitle} mt-12`}>More to manage</p>

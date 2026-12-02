@@ -22,7 +22,7 @@ const POLL_MS = 15_000;
 
 export interface OrderToast {
   id: string;
-  kind: "order" | "approval" | "stock";
+  kind: "order" | "approval" | "stock" | "whatsapp";
   title: string;
   body: string;
   href: string;
@@ -58,6 +58,12 @@ export interface FeedLowStock {
   unit: string;
   quantityMilli: number;
   lowStockAtMilli: number;
+}
+
+export interface FeedWhatsAppHelp {
+  sessionId: number;
+  phone: string;
+  updatedAt: string;
 }
 
 interface NotificationsValue {
@@ -111,6 +117,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   // Ids already notified (or baselined) — toasts fire exactly once per entity.
   const knownOrders = useRef<Set<number>>(new Set());
   const knownApprovals = useRef<Set<number>>(new Set());
+  const knownHelp = useRef<Set<number>>(new Set());
   // Low stock is a STATE, not an event: the set holds the previous feed's low
   // ids, so an item that recovers and drops low again re-alerts.
   const prevLowStock = useRef<Set<number>>(new Set());
@@ -124,6 +131,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     knownOrders.current = new Set();
     knownApprovals.current = new Set();
+    knownHelp.current = new Set();
     prevLowStock.current = new Set();
     baselined.current = false;
     setToasts([]);
@@ -168,6 +176,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     () => (feed.data?.lowStock ?? []) as FeedLowStock[],
     [feed.data],
   );
+  const whatsappHelp: FeedWhatsAppHelp[] = useMemo(
+    () => (feed.data?.whatsappHelp ?? []) as FeedWhatsAppHelp[],
+    [feed.data],
+  );
 
   // Diff each fresh feed: first load is the silent baseline, afterwards every
   // genuinely new id pops a toast (+ chime for orders, blip for approvals).
@@ -177,6 +189,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     if (!baselined.current) {
       knownOrders.current = new Set(orders.map((o) => o.orderId));
       knownApprovals.current = new Set(approvals.map((a) => a.expenseId));
+      knownHelp.current = new Set(whatsappHelp.map((h) => h.sessionId));
       prevLowStock.current = currentLow;
       baselined.current = true;
       // First visit on this device: never show a huge "unread" pile from
@@ -230,6 +243,20 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       playApprovalBlip();
     }
     prevLowStock.current = currentLow;
+    // WhatsApp customers who asked for a person (v44).
+    for (const h of whatsappHelp) {
+      if (knownHelp.current.has(h.sessionId)) continue;
+      knownHelp.current.add(h.sessionId);
+      pushToast({
+        id: `wa-help-${h.sessionId}`,
+        kind: "whatsapp",
+        title: "WhatsApp customer needs help",
+        body: `+${h.phone} asked to talk to staff — call or message them back`,
+        href: "/settings",
+        createdAt: Date.now(),
+      });
+      playApprovalBlip();
+    }
   }, [feed.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unreadOrders = useMemo(() => {

@@ -1,11 +1,17 @@
-import { AlertTriangle, ShieldCheck, UtensilsCrossed, X } from "lucide-react";
+import { AlertTriangle, MessageCircle, ShieldCheck, UtensilsCrossed, X } from "lucide-react";
 import { TOAST_TTL_MS, timeAgo, useNotifications, type OrderToast } from "@/lib/notifications";
 
 function ToastCard({ toast }: { toast: OrderToast }) {
   const { dismiss, open } = useNotifications();
   const isOrder = toast.kind === "order";
   const Icon =
-    toast.kind === "order" ? UtensilsCrossed : toast.kind === "stock" ? AlertTriangle : ShieldCheck;
+    toast.kind === "order"
+      ? UtensilsCrossed
+      : toast.kind === "stock"
+        ? AlertTriangle
+        : toast.kind === "whatsapp"
+          ? MessageCircle
+          : ShieldCheck;
 
   return (
     <div
