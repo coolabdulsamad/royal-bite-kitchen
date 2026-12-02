@@ -11,6 +11,7 @@ import {
   useCart,
   type CartModifier,
 } from "./cart";
+import { useCustomer } from "./customer";
 import { NOISE_BG, SHOP, formatShopNaira } from "./shopTheme";
 
 type Catalog = inferRouterOutputs<AppRouter>["webshop"]["catalog"];
@@ -251,6 +252,7 @@ export default function OrderMenuPage() {
     refetchInterval: 120_000,
   });
   const [cart] = useCart();
+  const [customer] = useCustomer();
   const [openItem, setOpenItem] = useState<ShopItem | null>(null);
   const [activeCat, setActiveCat] = useState<number | null>(null);
   const navigate = useNavigate();
@@ -287,9 +289,18 @@ export default function OrderMenuPage() {
         style={{ background: SHOP.purple, backgroundImage: NOISE_BG, color: SHOP.cream }}
       >
         <div className="mx-auto max-w-3xl">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.35em] opacity-80">
-            Order ahead · skip the queue
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.35em] opacity-80">
+              Order ahead · skip the queue
+            </p>
+            <Link
+              to="/order/account"
+              className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.25em] underline underline-offset-4"
+              data-testid="account-link"
+            >
+              {customer ? `Hi, ${customer.name.split(" ")[0]}` : "Sign in"}
+            </Link>
+          </div>
           <h1 className="mt-2 font-display text-5xl uppercase leading-[0.9] tracking-tight sm:text-6xl" data-testid="shop-name">
             {catalog.data?.businessName ?? "Royal Bite Kitchen"}
           </h1>

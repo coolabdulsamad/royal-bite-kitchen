@@ -6,6 +6,8 @@
 const TOKEN_KEY = "rbk.token";
 const USER_KEY = "rbk.user";
 const SERVER_URL_KEY = "rbk.server.url";
+const CUSTOMER_TOKEN_KEY = "rbk.customer.token";
+const CUSTOMER_SESSION_KEY = "rbk.customer.session";
 
 /** True inside the Capacitor Android shell (the native bridge injects this). */
 export function isNativeApp(): boolean {
@@ -96,15 +98,55 @@ globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     if (rewritten !== url) {
       input = rewritten;
     }
-    if (token) {
+    // Staff session wins; only when nobody is signed into the POS do we
+    // attach a customer (web shop) token. Public endpoints ignore both.
+    const bearer = token ?? getCustomerToken();
+    if (bearer) {
       const headers = new Headers(
         input instanceof Request ? input.headers : init?.headers,
       );
       if (!headers.has("authorization")) {
-        headers.set("authorization", `Bearer ${token}`);
+        headers.set("authorization", `Bearer ${bearer}`);
       }
       init = { ...init, headers };
     }
   }
   return originalFetch(input, init);
 };
+
+// ── Customer session (public web shop, phone + OTP login) ────────────────
+
+export interface CustomerSession {
+  token: string;
+  id: number;
+  name: string;
+  phone: string;
+}
+
+export function getCustomerToken(): string | null {
+  return getCustomerSession()?.token ?? null;
+}
+
+export function getCustomerSession(): CustomerSession | null {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as CustomerSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCustomerSession(session: CustomerSession | null) {
+  try {
+    if (session) {
+      localStorage.setItem(CUSTOMER_SESSION_KEY, JSON.stringify(session));
+      localStorage.setItem(CUSTOMER_TOKEN_KEY, session.token);
+    } else {
+      localStorage.removeItem(CUSTOMER_SESSION_KEY);
+      localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+    }
+    window.dispatchEvent(new Event("rbk-customer"));
+  } catch {
+    /* storage unavailable */
+  }
+}

@@ -8,6 +8,7 @@ import Login from "@/pages/Login";
 import OrderMenuPage from "@/pages/order/MenuPage";
 import CheckoutPage from "@/pages/order/CheckoutPage";
 import TrackPage from "@/pages/order/TrackPage";
+import OrderAccountPage from "@/pages/order/AccountPage";
 import StaffPage from "@/pages/Staff";
 import AccountPage from "@/pages/Account";
 import MenuPage from "@/pages/Menu";
@@ -49,6 +50,7 @@ export default function App() {
       <Route path="/order" element={<OrderMenuPage />} />
       <Route path="/order/checkout" element={<CheckoutPage />} />
       <Route path="/order/track" element={<TrackPage />} />
+      <Route path="/order/account" element={<OrderAccountPage />} />
       <Route
         element={
           <RequireAuth>

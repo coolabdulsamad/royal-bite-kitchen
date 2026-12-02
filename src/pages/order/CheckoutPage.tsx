@@ -10,6 +10,8 @@ import {
   setLineQty,
   useCart,
 } from "./cart";
+import { useCustomer } from "./customer";
+import { REORDER_NOTE_KEY } from "./AccountPage";
 import { NOISE_BG, SHOP, formatShopNaira } from "./shopTheme";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
@@ -18,16 +20,29 @@ const LAST_ORDER_KEY = "rbk_shop_last_order";
  * Guest checkout. The idempotency key is generated once per checkout visit
  * and kept in a ref — double-clicks, retries after network errors and even
  * page refreshes of a submitted form all resolve to ONE kitchen order.
+ * Signed-in customers get name/phone prefilled and the phone locked to the
+ * account (the server takes the phone from the token either way).
  */
 export default function CheckoutPage() {
   const [cart, setCart] = useCart();
+  const [customer] = useCustomer();
   const navigate = useNavigate();
   const catalog = trpc.webshop.catalog.useQuery(undefined, { staleTime: 60_000 });
 
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [name, setName] = useState(customer?.name ?? "");
+  const [phone, setPhone] = useState(customer?.phone ?? "");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
+  // One-time note from "order again" when some items could not be re-added.
+  const [reorderNote, setReorderNote] = useState(() => {
+    try {
+      const note = sessionStorage.getItem(REORDER_NOTE_KEY);
+      if (note) sessionStorage.removeItem(REORDER_NOTE_KEY);
+      return note ?? "";
+    } catch {
+      return "";
+    }
+  });
 
   // One key per checkout session; survives re-renders, regenerated on mount.
   const idempotencyKey = useRef<string>(
@@ -179,6 +194,16 @@ export default function CheckoutPage() {
               <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
                 Your details
               </p>
+              {reorderNote && (
+                <p className="mt-3 px-3 py-2.5 text-xs font-semibold" style={{ background: SHOP.orange, color: SHOP.cream }} data-testid="reorder-note">
+                  {reorderNote}
+                </p>
+              )}
+              {customer && (
+                <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.15em]" style={{ color: SHOP.purple }} data-testid="checkout-signed-in">
+                  Signed in as {customer.name} — this order goes to your account
+                </p>
+              )}
               <div className="mt-3 space-y-4">
                 <div>
                   <label htmlFor="co-name" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
@@ -204,12 +229,15 @@ export default function CheckoutPage() {
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="0803 123 4567"
                     inputMode="tel"
-                    className="mt-1 w-full bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
+                    readOnly={Boolean(customer)}
+                    className="mt-1 w-full bg-transparent py-2.5 text-base outline-none placeholder:opacity-40 read-only:opacity-50"
                     style={{ borderBottom: `1px solid ${SHOP.line}` }}
                     data-testid="checkout-phone"
                   />
                   <p className="mt-1 text-[11px]" style={{ color: SHOP.inkSoft }}>
-                    You'll use this number to track your order.
+                    {customer
+                      ? "This is your account number — sign out to order with a different one."
+                      : "You'll use this number to track your order."}
                   </p>
                 </div>
                 <div>
