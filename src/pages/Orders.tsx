@@ -608,7 +608,7 @@ function TicketCard({
             {next.action}
           </button>
         )}
-        {active && !paid && order.source === "pos" && canPay && (
+        {active && !paid && order.source !== "glovo" && order.source !== "chowdeck" && canPay && (
           <button
             type="button"
             onClick={onPay}
