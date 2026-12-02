@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { NavLink } from "react-router";
 import {
   ArrowRight,
+  CreditCard,
   Globe,
   Landmark,
   Loader2,
@@ -373,6 +374,156 @@ function OrderingSection() {
   );
 }
 
+/**
+ * Online payments (v43) — SUPERADMIN ONLY. The Paystack secret key is
+ * write-only: the form shows it masked and only sends a new value when the
+ * field is actually filled in. Until a live sk_ key is stored the shop runs
+ * in test mode with a built-in simulator, so the flow can be rehearsed
+ * end-to-end before a single real naira moves.
+ */
+function PaymentsSection() {
+  const utils = trpc.useUtils();
+  const query = trpc.ordering.paymentSettings.useQuery();
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [publicKey, setPublicKey] = useState<string | null>(null);
+  const [secretKey, setSecretKey] = useState("");
+
+  const data = query.data;
+  const save = trpc.ordering.updatePayments.useMutation({
+    onSuccess: (updated) => {
+      utils.ordering.paymentSettings.setData(undefined, updated);
+      setSecretKey("");
+      setNotice({
+        kind: "ok",
+        text: updated.live
+          ? "Payment settings saved — live Paystack keys are active."
+          : "Payment settings saved — test mode (no live key stored).",
+      });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  if (!data) {
+    return (
+      <div className="mt-12 border border-royal-line p-6" data-testid="payments-section">
+        <p className={`${sectionTitle} flex items-center gap-2`}>
+          <CreditCard className="h-3.5 w-3.5" /> Online payments · Paystack
+        </p>
+        <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        </p>
+      </div>
+    );
+  }
+
+  const vEnabled = enabled ?? data.enabled;
+  const vPublicKey = publicKey ?? data.publicKey;
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    save.mutate({
+      enabled: vEnabled,
+      publicKey: vPublicKey,
+      secretKey: secretKey.trim() || undefined,
+    });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-12 border border-royal-line p-6"
+      data-testid="payments-section"
+    >
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <CreditCard className="h-3.5 w-3.5" /> Online payments · Paystack
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Let customers pay online (card, bank transfer, USSD) when they order
+        on the web shop. Paid orders arrive in the kitchen already marked{" "}
+        <span className="text-royal-cream">Paid</span> and land in the Bank
+        ledger automatically.{" "}
+        {data.live ? (
+          <span className="text-emerald-400">Live keys active.</span>
+        ) : (
+          <span className="text-amber-300">
+            Test mode — no live secret key stored, so the shop uses a built-in
+            payment simulator.
+          </span>
+        )}
+      </p>
+
+      <div className="mt-6">
+        <label className="flex cursor-pointer items-start gap-3 border border-royal-line/60 p-4">
+          <input
+            data-testid="paystack-enabled"
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 accent-[#9333EA]"
+            checked={vEnabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-semibold text-royal-cream">Online card payments</span>
+            <span className="mt-0.5 block text-xs text-royal-dim">
+              Show "Pay now" at checkout on the web shop
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="mt-6 grid gap-5 sm:grid-cols-2">
+        <label className="block">
+          <span className={labelCls}>Paystack public key</span>
+          <input
+            data-testid="paystack-public-key"
+            className={inputCls}
+            value={vPublicKey}
+            onChange={(e) => setPublicKey(e.target.value)}
+            placeholder="pk_live_… / pk_test_…"
+            autoComplete="off"
+          />
+        </label>
+        <label className="block">
+          <span className={labelCls}>Paystack secret key</span>
+          <input
+            data-testid="paystack-secret-key"
+            className={inputCls}
+            value={secretKey}
+            onChange={(e) => setSecretKey(e.target.value)}
+            placeholder={data.hasSecret ? data.secretKeyMasked : "sk_live_… / sk_test_…"}
+            autoComplete="off"
+            type="password"
+          />
+          <span className="mt-1 block text-xs text-royal-dim/70">
+            {data.hasSecret
+              ? `Stored: ${data.secretKeyMasked} — fill in only to replace it.`
+              : "Never shown after saving. Test keys keep the shop in test mode."}
+          </span>
+        </label>
+      </div>
+
+      {notice && (
+        <p
+          data-testid="payments-notice"
+          className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+        >
+          {notice.text}
+        </p>
+      )}
+      <button
+        data-testid="payments-save"
+        type="submit"
+        disabled={save.isPending}
+        className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+      >
+        {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        Save payment settings
+      </button>
+    </form>
+  );
+}
+
 export default function SettingsPage() {  const settingsQuery = trpc.settings.get.useQuery();
 
   if (!settingsQuery.data) {
@@ -541,6 +692,9 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
 
       {/* online ordering — ordering domain (view reads, manage edits) */}
       {perms.has("ordering", "view") && <OrderingSection />}
+
+      {/* online payments (Paystack) — superadmin only */}
+      {user?.role === "superadmin" && <PaymentsSection />}
 
       {/* management shortcuts */}
       <p className={`${sectionTitle} mt-12`}>More to manage</p>

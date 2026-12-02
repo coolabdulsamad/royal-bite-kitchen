@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft, Minus, Plus, Trash2 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
@@ -15,13 +15,19 @@ import { REORDER_NOTE_KEY } from "./AccountPage";
 import { NOISE_BG, SHOP, formatShopNaira } from "./shopTheme";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
+/** Hand-off to the payment pages: reference + phone for auto-tracking. */
+export const PENDING_PAY_KEY = "rbk_shop_pending_pay";
 
 /**
- * Guest checkout. The idempotency key is generated once per checkout visit
- * and kept in a ref — double-clicks, retries after network errors and even
- * page refreshes of a submitted form all resolve to ONE kitchen order.
- * Signed-in customers get name/phone prefilled and the phone locked to the
- * account (the server takes the phone from the token either way).
+ * Guest checkout. The idempotency key is regenerated whenever the CART
+ * changes (same cart → same key → retries are safe; changed cart → new key
+ * → no stale-order surprises). Signed-in customers get name/phone prefilled
+ * and the phone locked to the account (the server takes the phone from the
+ * token either way).
+ *
+ * v43: when online payments are enabled the customer chooses "Pay at pickup"
+ * (order first, pay at the counter) or "Pay now" (Paystack first — the
+ * kitchen only sees the order once the money lands).
  */
 export default function CheckoutPage() {
   const [cart, setCart] = useCart();
@@ -33,8 +39,9 @@ export default function CheckoutPage() {
   const [phone, setPhone] = useState(customer?.phone ?? "");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
+  const [payMethod, setPayMethod] = useState<"pickup" | "online">("pickup");
   // One-time note from "order again" when some items could not be re-added.
-  const [reorderNote, setReorderNote] = useState(() => {
+  const [reorderNote] = useState(() => {
     try {
       const note = sessionStorage.getItem(REORDER_NOTE_KEY);
       if (note) sessionStorage.removeItem(REORDER_NOTE_KEY);
@@ -44,10 +51,15 @@ export default function CheckoutPage() {
     }
   });
 
-  // One key per checkout session; survives re-renders, regenerated on mount.
-  const idempotencyKey = useRef<string>(
-    `web-${crypto.randomUUID()}`,
+  const lines = useMemo(() => cart, [cart]);
+
+  // One key per CART, not per mount: retries of the same checkout reuse it
+  // (server answers idempotently), but any cart edit starts a fresh key so a
+  // paid/placed order can never be accidentally resurrected with new items.
+  const cartSig = JSON.stringify(
+    lines.map((l) => [l.itemId, l.quantity, l.modifiers.map((m) => m.optionId)]),
   );
+  const idempotencyKey = useMemo(() => `web-${crypto.randomUUID()}`, [cartSig]);
 
   const placeOrder = trpc.webshop.placeOrder.useMutation({
     onSuccess: (res) => {
@@ -61,23 +73,46 @@ export default function CheckoutPage() {
     onError: (err) => setError(err.message),
   });
 
+  const initPayment = trpc.webshop.initPayment.useMutation({
+    onSuccess: (res) => {
+      try {
+        sessionStorage.setItem(
+          PENDING_PAY_KEY,
+          JSON.stringify({ reference: res.reference, phone }),
+        );
+      } catch {
+        /* sessionStorage unavailable — the confirm page falls back fine */
+      }
+      if (res.status === "paid" || !res.authorizationUrl && res.mode !== "dev") {
+        navigate(`/order/pay/confirm?reference=${encodeURIComponent(res.reference)}`);
+        return;
+      }
+      if (res.mode === "live" && res.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+        return;
+      }
+      navigate(`/order/pay/dev?ref=${encodeURIComponent(res.reference)}`);
+    },
+    onError: (err) => setError(err.message),
+  });
+
   const total = cartTotalKobo(cart);
   const minOrder = catalog.data?.minOrderKobo ?? 0;
   const belowMin = minOrder > 0 && total < minOrder;
+  const onlineAvailable = catalog.data?.payments.online ?? false;
 
   const phoneDigits = phone.replace(/\D/g, "");
   const phoneValid = phoneDigits.length >= 7 && phoneDigits.length <= 15;
   const nameValid = name.trim().length >= 2;
+  const pending = placeOrder.isPending || initPayment.isPending;
   const canPlace =
-    cart.length > 0 && nameValid && phoneValid && !belowMin && !placeOrder.isPending;
-
-  const lines = useMemo(() => cart, [cart]);
+    cart.length > 0 && nameValid && phoneValid && !belowMin && !pending;
 
   function submit() {
     setError("");
     if (!canPlace) return;
-    placeOrder.mutate({
-      idempotencyKey: idempotencyKey.current,
+    const payload = {
+      idempotencyKey,
       customerName: name.trim(),
       customerPhone: phone,
       notes: notes.trim() || undefined,
@@ -86,7 +121,12 @@ export default function CheckoutPage() {
         quantity: l.quantity,
         optionIds: l.modifiers.map((m) => m.optionId),
       })),
-    });
+    };
+    if (payMethod === "online" && onlineAvailable) {
+      initPayment.mutate(payload);
+    } else {
+      placeOrder.mutate(payload);
+    }
   }
 
   return (
@@ -176,7 +216,7 @@ export default function CheckoutPage() {
 
             <div className="mt-4 flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
-                Total · pay at pickup
+                {payMethod === "online" && onlineAvailable ? "Total · pay now online" : "Total · pay at pickup"}
               </p>
               <p className="font-display text-3xl" data-testid="checkout-total">
                 {formatShopNaira(total)}
@@ -187,6 +227,47 @@ export default function CheckoutPage() {
                 Minimum order is {formatShopNaira(minOrder)} — add{" "}
                 {formatShopNaira(minOrder - total)} more.
               </p>
+            )}
+
+            {/* Payment method — only when online payments are switched on */}
+            {onlineAvailable && (
+              <div className="mt-8" data-testid="payment-method">
+                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+                  How do you want to pay?
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setPayMethod("pickup")}
+                    className="px-4 py-4 text-left transition-colors"
+                    style={{
+                      border: `1px solid ${payMethod === "pickup" ? SHOP.purple : SHOP.line}`,
+                      background: payMethod === "pickup" ? `${SHOP.purple}14` : "transparent",
+                    }}
+                    data-testid="pay-method-pickup"
+                  >
+                    <p className="text-sm font-bold uppercase tracking-wide">Pay at pickup</p>
+                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                      Order now, pay cash or transfer when you collect.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPayMethod("online")}
+                    className="px-4 py-4 text-left transition-colors"
+                    style={{
+                      border: `1px solid ${payMethod === "online" ? SHOP.purple : SHOP.line}`,
+                      background: payMethod === "online" ? `${SHOP.purple}14` : "transparent",
+                    }}
+                    data-testid="pay-method-online"
+                  >
+                    <p className="text-sm font-bold uppercase tracking-wide">Pay now</p>
+                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                      Card, bank transfer or USSD — your order goes straight to the kitchen, already paid.
+                    </p>
+                  </button>
+                </div>
+              </div>
             )}
 
             {/* Details */}
@@ -273,10 +354,18 @@ export default function CheckoutPage() {
               style={{ background: SHOP.purple, backgroundImage: NOISE_BG, color: SHOP.cream }}
               data-testid="place-order"
             >
-              {placeOrder.isPending ? "Placing your order…" : `Place order · ${formatShopNaira(total)}`}
+              {pending
+                ? payMethod === "online" && onlineAvailable
+                  ? "Starting payment…"
+                  : "Placing your order…"
+                : payMethod === "online" && onlineAvailable
+                  ? `Pay now · ${formatShopNaira(total)}`
+                  : `Place order · ${formatShopNaira(total)}`}
             </button>
             <p className="mt-3 text-center text-[11px]" style={{ color: SHOP.inkSoft }}>
-              Pickup only for now — pay when you collect. Online payment is coming soon.
+              {onlineAvailable
+                ? "Pickup only for now — pay online or when you collect."
+                : "Pickup only for now — pay when you collect."}
             </p>
           </>
         )}

@@ -206,7 +206,9 @@ export default function TrackPage() {
                           )}
                           {current && data.status === "ready" && (
                             <p className="mt-0.5 text-xs font-semibold" style={{ color: SHOP.purpleDeep }}>
-                              Come to the counter — pay when you collect.
+                              {data.paid
+                                ? "Come to the counter — it's already paid."
+                                : "Come to the counter — pay when you collect."}
                             </p>
                           )}
                         </div>
@@ -245,12 +247,21 @@ export default function TrackPage() {
               ))}
               <div className="flex items-center justify-between pt-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
-                  Total · pay at pickup
+                  {data.paid ? "Total · paid online" : "Total · pay at pickup"}
                 </p>
                 <p className="font-display text-3xl" data-testid="track-total">
                   {formatShopNaira(data.totalKobo)}
                 </p>
               </div>
+              {data.paid && (
+                <p
+                  className="mt-3 inline-block px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em]"
+                  style={{ background: SHOP.purple, color: SHOP.cream }}
+                  data-testid="track-paid"
+                >
+                  Paid online ✓
+                </p>
+              )}
             </div>
 
             {data.businessPhone && (
