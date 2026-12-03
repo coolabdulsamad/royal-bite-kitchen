@@ -4,6 +4,7 @@ import { ClipboardList, Home, ShoppingBag, User } from "lucide-react";
 import { APP } from "./shopTheme";
 import { useCart, cartCount } from "./cart";
 import { useCustomer } from "./customer";
+import NotificationBell from "./NotificationBell";
 
 /**
  * Customer app shell — responsive frame shared by every shop page.
@@ -44,7 +45,7 @@ export default function AppShell({
         style={{ background: APP.night, color: APP.cream }}
         data-testid="shop-brandbar"
       >
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5">
+        <div className="flex w-full items-center justify-between px-5 py-3.5 md:px-8">
           <Link to="/order" className="flex items-center gap-2.5">
             <span
               className="flex h-9 w-9 items-center justify-center rounded-xl text-lg font-bold"
@@ -93,25 +94,28 @@ export default function AppShell({
             })}
           </nav>
 
-          <Link
-            to="/order/account"
-            className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold"
-            style={{ background: "rgba(255,255,255,0.10)", color: APP.cream }}
-            data-testid="brandbar-account"
-          >
-            <User className="h-3.5 w-3.5" />
-            {customer ? customer.name.split(" ")[0] : "Sign in"}
-          </Link>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <Link
+              to="/order/account"
+              className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold"
+              style={{ background: "rgba(255,255,255,0.10)", color: APP.cream }}
+              data-testid="brandbar-account"
+            >
+              <User className="h-3.5 w-3.5" />
+              {customer ? customer.name.split(" ")[0] : "Sign in"}
+            </Link>
+          </div>
         </div>
         {title ? (
-          <div className="mx-auto max-w-6xl px-5 pb-2 text-xs uppercase tracking-[0.2em] opacity-70">
+          <div className="w-full px-5 pb-2 text-xs uppercase tracking-[0.2em] opacity-70 md:px-8">
             {title}
           </div>
         ) : null}
       </header>
 
-      {/* Page content — padded for the fixed tab bar on phones only */}
-      <main className="mx-auto max-w-6xl pb-28 md:pb-12">{children}</main>
+      {/* Page content — full width; pages constrain their own reading width */}
+      <main className="w-full pb-28 md:pb-12">{children}</main>
 
       {/* Bottom tab bar — phones only; md+ uses the inline nav above */}
       <nav

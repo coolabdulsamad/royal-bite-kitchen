@@ -90,7 +90,7 @@ export default function AddressesPage() {
 
   return (
     <AppShell title="Saved addresses">
-      <div className="mx-auto max-w-6xl px-5 pt-6 md:px-8" data-testid="addresses-page">
+      <div className="mx-auto max-w-[1440px] px-5 pt-6 md:px-8" data-testid="addresses-page">
         {/* Page header — night band like the benchmark */}
         <div
           className="flex items-center justify-between gap-3 rounded-2xl px-5 py-4"

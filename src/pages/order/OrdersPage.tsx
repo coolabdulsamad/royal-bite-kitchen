@@ -185,7 +185,7 @@ export default function OrdersPage() {
 
   return (
     <AppShell title="Orders">
-      <div className="mx-auto max-w-6xl px-5 pt-6 md:px-8" data-testid="orders-page">
+      <div className="mx-auto max-w-[1440px] px-5 pt-6 md:px-8" data-testid="orders-page">
         <h1 className="font-display text-3xl md:text-4xl" style={{ color: APP.night }}>
           Your orders
         </h1>

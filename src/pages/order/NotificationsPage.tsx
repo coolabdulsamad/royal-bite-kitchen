@@ -5,37 +5,7 @@ import { trpc } from "@/providers/trpc";
 import AppShell from "./AppShell";
 import { useCustomer } from "./customer";
 import { APP } from "./shopTheme";
-
-function timeAgo(iso: string): string {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString("en-NG", { day: "numeric", month: "short" });
-}
-
-/** Friendly copy per order status — shown as a notification line. */
-function noticeFor(status: string): { icon: "cook" | "pack" | "done" | "cancel"; title: string; body: string } {
-  switch (status) {
-    case "preparing":
-      return { icon: "cook", title: "The kitchen is on it", body: "Your order is being prepared." };
-    case "ready":
-      return { icon: "pack", title: "Your order is ready", body: "Come and pick it up — it's hot and waiting." };
-    case "delivering":
-      return { icon: "pack", title: "Rider on the way", body: "Your order is out for delivery." };
-    case "delivered":
-    case "served":
-    case "completed":
-      return { icon: "done", title: "Order completed", body: "Enjoy your meal — see you again soon." };
-    case "cancelled":
-      return { icon: "cancel", title: "Order cancelled", body: "This order was cancelled. Any online payment is refunded." };
-    default:
-      return { icon: "pack", title: "Order received", body: "We have your order — the kitchen will confirm shortly." };
-  }
-}
+import { markNotifSeen, noticeFor, timeAgo } from "./notifications";
 
 const ICONS = {
   cook: ChefHat,
@@ -45,8 +15,9 @@ const ICONS = {
 };
 
 /**
- * Notifications (v49) — derived from the customer's real orders: every
- * status change becomes a notification line, newest first.
+ * Notifications — derived from the customer's real orders: every
+ * status change becomes a notification line, newest first. Opening
+ * this page marks everything seen (clears the brand-bar badge).
  */
 export default function NotificationsPage() {
   const [customer] = useCustomer();
@@ -59,6 +30,12 @@ export default function NotificationsPage() {
   useEffect(() => {
     if (!customer) navigate("/order/account", { replace: true });
   }, [customer, navigate]);
+
+  // Visiting the page = everything read.
+  useEffect(() => {
+    if (customer) markNotifSeen();
+  }, [customer]);
+
   if (!customer) return null;
 
   const rows = ordersQ.data ?? [];

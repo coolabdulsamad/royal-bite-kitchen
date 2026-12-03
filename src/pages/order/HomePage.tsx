@@ -103,7 +103,7 @@ export default function HomePage() {
             background: `linear-gradient(180deg, rgba(36,16,51,0.55) 0%, rgba(36,16,51,0.92) 100%)`,
           }}
         />
-        <div className="relative mx-auto max-w-6xl px-5 pb-10 pt-12 md:px-8 md:pb-20 md:pt-24">
+        <div className="relative w-full px-5 pb-10 pt-12 md:px-8 md:pb-20 md:pt-24">
           <p
             className="text-[11px] font-semibold uppercase tracking-[0.3em]"
             style={{ color: APP.gold }}
@@ -158,7 +158,7 @@ export default function HomePage() {
 
       {/* Ordering closed notice */}
       {data && !data.enabled && (
-        <div className="px-5 pt-6" data-testid="ordering-closed">
+        <div className="px-5 pt-6 md:px-8" data-testid="ordering-closed">
           <div
             className="rounded-2xl p-4 text-sm"
             style={{ background: "#fff", border: `1px solid ${APP.nightLine}` }}
@@ -176,7 +176,7 @@ export default function HomePage() {
 
       {/* Search results */}
       {results ? (
-        <section className="px-5 pt-6" data-testid="home-results">
+        <section className="px-5 pt-6 md:px-8" data-testid="home-results">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-xl" style={{ color: APP.night }}>
               {results.length} result{results.length === 1 ? "" : "s"} for “{query}”
@@ -195,7 +195,7 @@ export default function HomePage() {
               Nothing on the menu matches that — try “rice”, “swallow” or “chicken”.
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
               {results.map((item) => (
                 <DishCard key={item.id} item={item} onOpen={setOpenItem} />
               ))}
@@ -207,7 +207,7 @@ export default function HomePage() {
           {/* Category chips */}
           {categories.length > 0 && (
             <div
-              className="flex gap-2 overflow-x-auto px-5 pt-5 [scrollbar-width:none]"
+              className="flex gap-2 overflow-x-auto px-5 pt-5 md:px-8 [scrollbar-width:none]"
               data-testid="home-chips"
             >
               <button
@@ -247,13 +247,13 @@ export default function HomePage() {
           {/* Featured row */}
           {!activeCat && popular.length > 0 && (
             <section className="pt-6" data-testid="home-featured">
-              <div className="mb-3 flex items-center gap-2 px-5">
+              <div className="mb-3 flex items-center gap-2 px-5 md:px-8">
                 <Flame className="h-4 w-4" style={{ color: APP.orange }} />
                 <h2 className="font-display text-xl" style={{ color: APP.night }}>
                   Popular right now
                 </h2>
               </div>
-              <div className="flex gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:grid md:grid-cols-3 md:overflow-visible lg:grid-cols-6 xl:grid-cols-6">
+              <div className="flex gap-3 overflow-x-auto px-5 pb-1 md:px-8 [scrollbar-width:none] md:grid md:grid-cols-3 md:overflow-visible lg:grid-cols-6 xl:grid-cols-6">
                 {popular.map((item) => (
                   <div key={item.id} className="w-40 min-w-0 shrink-0 md:w-auto">
                     <DishCard item={item} onOpen={setOpenItem} />
@@ -267,7 +267,7 @@ export default function HomePage() {
           {visibleCats.map((cat) => (
             <section
               key={cat.id}
-              className="px-5 pt-7"
+              className="px-5 pt-7 md:px-8"
               data-testid={`section-${cat.name.toLowerCase().replace(/\s+/g, "-")}`}
             >
               <div className="mb-3 flex items-end justify-between">
@@ -278,7 +278,7 @@ export default function HomePage() {
                   {cat.items.length} dish{cat.items.length === 1 ? "" : "es"}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
                 {cat.items.map((item) => {
                   const shopItem = toShopItem(item);
                   return (
@@ -297,13 +297,13 @@ export default function HomePage() {
 
       {/* WhatsApp ordering — chat us your order or scan the QR */}
       {data?.whatsappNumber && (
-        <section className="px-5 pt-6" data-testid="home-whatsapp">
+        <section className="px-5 pt-6 md:px-8" data-testid="home-whatsapp">
           <WhatsappCard number={data.whatsappNumber} businessName={data.businessName} />
         </section>
       )}
 
       {/* Info strip */}
-      <section className="px-5 pt-8" data-testid="home-info">
+      <section className="px-5 pt-8 md:px-8" data-testid="home-info">
         <div
           className="rounded-2xl p-4 md:p-6 lg:grid lg:grid-cols-3 lg:gap-6"
           style={{ background: APP.nightSoft, color: APP.cream }}
@@ -349,8 +349,8 @@ export default function HomePage() {
 
       {/* Loading skeleton */}
       {catalog.isLoading && (
-        <div className="px-5 pt-6" data-testid="home-loading">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="px-5 pt-6 md:px-8" data-testid="home-loading">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {Array.from({ length: 10 }).map((_, i) => (
               <div key={i} className="overflow-hidden rounded-2xl bg-white">
                 <div className="h-36 w-full animate-pulse bg-neutral-200 sm:h-44" />

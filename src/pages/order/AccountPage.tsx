@@ -70,7 +70,7 @@ export default function AccountPage() {
 
   return (
     <AppShell title={customer ? "Account" : "Sign in"}>
-      <div className="mx-auto max-w-6xl px-5 pt-6 md:px-8" data-testid="account-page">
+      <div className="mx-auto max-w-[1440px] px-5 pt-6 md:px-8" data-testid="account-page">
         {customer ? <AccountDashboard /> : <SignInHub />}
       </div>
     </AppShell>

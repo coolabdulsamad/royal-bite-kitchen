@@ -280,7 +280,7 @@ export default function CheckoutPage() {
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="checkout-page">
       {/* Header */}
       <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-4 md:px-8">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-5 py-4 md:px-8">
           <Link to="/order/cart" aria-label="Back to cart" data-testid="checkout-back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
@@ -288,7 +288,7 @@ export default function CheckoutPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 pb-16 pt-5 md:px-8">
+      <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-5 md:px-8">
         {lines.length === 0 ? (
           <div className="py-16 text-center" data-testid="checkout-empty">
             <p className="font-display text-2xl" style={{ color: APP.night }}>

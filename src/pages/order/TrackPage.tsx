@@ -121,7 +121,7 @@ export default function TrackPage() {
   return (
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="track-page">
       <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-4 md:px-8">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-5 py-4 md:px-8">
           <Link to="/order" aria-label="Back to menu" data-testid="track-back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
@@ -129,7 +129,7 @@ export default function TrackPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 pb-16 pt-5 md:px-8">
+      <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-5 md:px-8">
         {/* Lookup form */}
         <div
           className="rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)] md:p-6"
