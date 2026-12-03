@@ -1,19 +1,23 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { NavLink } from "react-router";
 import {
   ArrowRight,
   Bike,
   CreditCard,
+  Download,
   Globe,
+  KeyRound,
   Landmark,
   Loader2,
   MessageCircle,
   Plus,
+  QrCode,
   ScrollText,
   ShieldCheck,
   Trash2,
   UserCog,
 } from "lucide-react";
+import QRCode from "qrcode";
 import { trpc } from "@/providers/trpc";
 import {
   DEFAULT_SETTINGS,
@@ -888,6 +892,14 @@ function WhatsappSection() {
         )
       )}
 
+      {/* Scan-to-order QR — print for tables and the counter */}
+      {(wa?.businessNumber ?? "").replace(/\D/g, "").length >= 7 && (
+        <WhatsappQrCard
+          businessNumber={(wa?.businessNumber ?? "").replace(/\D/g, "")}
+          canManage={canManage}
+        />
+      )}
+
       {/* talk-to-staff flags */}
       {(logQ.data?.helpRequests.length ?? 0) > 0 && (
         <div className="mt-8" data-testid="wa-help-list">
@@ -966,9 +978,342 @@ function WhatsappSection() {
   );
 }
 
-export default function SettingsPage() {  const settingsQuery = trpc.settings.get.useQuery();
+/**
+ * Scan-to-order QR (v49): encodes the wa.me chat link for the WhatsApp
+ * business number. Print it for tables and the counter — customers scan and
+ * land straight in the ordering chat. Download renders a fresh 1024px PNG.
+ */
+function WhatsappQrCard({
+  businessNumber,
+  canManage,
+}: {
+  businessNumber: string;
+  canManage: boolean;
+}) {
+  const [qr, setQr] = useState("");
+  const waLink = `https://wa.me/${businessNumber}?text=${encodeURIComponent(
+    "Hello! I'd like to place an order.",
+  )}`;
 
-  if (!settingsQuery.data) {
+  useEffect(() => {
+    let cancelled = false;
+    void QRCode.toDataURL(waLink, {
+      width: 320,
+      margin: 1,
+      color: { dark: "#241033", light: "#FFFFFF" },
+    }).then((url) => {
+      if (!cancelled) setQr(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [waLink]);
+
+  async function downloadPng() {
+    const url = await QRCode.toDataURL(waLink, {
+      width: 1024,
+      margin: 2,
+      color: { dark: "#241033", light: "#FFFFFF" },
+    });
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "royal-bite-whatsapp-qr.png";
+    a.click();
+  }
+
+  if (!qr) return null;
+
+  return (
+    <div
+      className="mt-8 flex flex-col items-start gap-5 border border-royal-line/60 p-5 sm:flex-row sm:items-center"
+      data-testid="wa-qr-card"
+    >
+      <img
+        src={qr}
+        alt="Scan to order on WhatsApp"
+        className="h-36 w-36 shrink-0"
+        data-testid="wa-qr-image"
+      />
+      <div className="min-w-0 flex-1">
+        <p className={`${sectionTitle} flex items-center gap-2`}>
+          <QrCode className="h-3.5 w-3.5" /> Scan-to-order QR
+        </p>
+        <p className="mt-2 max-w-lg text-sm leading-6 text-royal-dim">
+          Print this QR for tables and the counter — customers scan it and land
+          straight in the WhatsApp ordering chat. The same QR also appears on
+          the web shop's menu page.
+        </p>
+        <p className="mt-2 break-all font-mono text-xs text-royal-dim/70" data-testid="wa-qr-link">
+          {waLink}
+        </p>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => void downloadPng()}
+            className="mt-4 flex items-center gap-2 border border-royal-line px-4 py-2 text-xs font-semibold text-royal-cream transition-colors hover:border-royal-accent"
+            data-testid="wa-qr-download"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download PNG for print
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Bank transfer (v49): the account customers see at checkout and on their
+ * tracking page when they choose "Bank transfer". Superadmin only.
+ */
+function BankTransferSection() {
+  const utils = trpc.useUtils();
+  const query = trpc.ordering.bankTransferSettings.useQuery();
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [bankName, setBankName] = useState<string | null>(null);
+  const [accountNumber, setAccountNumber] = useState<string | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
+
+  const data = query.data;
+  const save = trpc.ordering.updateBankTransfer.useMutation({
+    onSuccess: () => {
+      void utils.ordering.bankTransferSettings.invalidate();
+      setNotice({ kind: "ok", text: "Bank transfer settings saved." });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  if (!data) {
+    return (
+      <div className="mt-12 border border-royal-line p-6" data-testid="bank-transfer-section">
+        <p className={`${sectionTitle} flex items-center gap-2`}>
+          <Landmark className="h-3.5 w-3.5" /> Bank transfer at checkout
+        </p>
+        <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        </p>
+      </div>
+    );
+  }
+
+  const vEnabled = enabled ?? data.enabled;
+  const vBankName = bankName ?? data.bankName;
+  const vAccountNumber = accountNumber ?? data.accountNumber;
+  const vAccountName = accountName ?? data.accountName;
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    save.mutate({
+      enabled: vEnabled,
+      bankName: vBankName,
+      accountNumber: vAccountNumber,
+      accountName: vAccountName,
+    });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-12 border border-royal-line p-6"
+      data-testid="bank-transfer-section"
+    >
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <Landmark className="h-3.5 w-3.5" /> Bank transfer at checkout
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Many customers prefer a direct transfer. When enabled, checkout shows a{" "}
+        <span className="text-royal-cream">Bank transfer</span> option with these
+        account details, and the customer's tracking page repeats them until the
+        order is paid. Confirm transfers from the Money page, then settle the
+        order as usual.{" "}
+        {data.ready ? (
+          <span className="text-emerald-400">Transfer option is live on the shop.</span>
+        ) : (
+          <span className="text-amber-300">
+            Not live yet — enable it and fill in all three fields.
+          </span>
+        )}
+      </p>
+
+      <div className="mt-6">
+        <label className="flex cursor-pointer items-start gap-3 border border-royal-line/60 p-4">
+          <input
+            data-testid="transfer-enabled"
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 accent-[#9333EA]"
+            checked={vEnabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-semibold text-royal-cream">
+              Offer bank transfer at checkout
+            </span>
+            <span className="mt-0.5 block text-xs text-royal-dim">
+              Customers see the account details and mark the transfer themselves
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="mt-6 grid gap-5 sm:grid-cols-3">
+        <label className="block">
+          <span className={labelCls}>Bank name</span>
+          <input
+            data-testid="transfer-bank-name"
+            className={inputCls}
+            value={vBankName}
+            onChange={(e) => setBankName(e.target.value)}
+            placeholder="e.g. GTBank"
+            autoComplete="off"
+          />
+        </label>
+        <label className="block">
+          <span className={labelCls}>Account number</span>
+          <input
+            data-testid="transfer-account-number"
+            className={inputCls}
+            value={vAccountNumber}
+            onChange={(e) => setAccountNumber(e.target.value.replace(/[^\d]/g, "").slice(0, 10))}
+            placeholder="0123456789"
+            inputMode="numeric"
+            autoComplete="off"
+          />
+        </label>
+        <label className="block">
+          <span className={labelCls}>Account name</span>
+          <input
+            data-testid="transfer-account-name"
+            className={inputCls}
+            value={vAccountName}
+            onChange={(e) => setAccountName(e.target.value)}
+            placeholder="Royal Bite Kitchen"
+            autoComplete="off"
+          />
+        </label>
+      </div>
+
+      {notice && (
+        <p
+          data-testid="transfer-notice"
+          className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+        >
+          {notice.text}
+        </p>
+      )}
+      <button
+        data-testid="transfer-save"
+        type="submit"
+        disabled={save.isPending}
+        className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+      >
+        {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        Save transfer settings
+      </button>
+    </form>
+  );
+}
+
+/**
+ * Google sign-in (v49): paste the OAuth client id from Google Cloud Console.
+ * Until a live id is stored, the shop shows an honest "at launch" state on
+ * the Google button. Superadmin only.
+ */
+function GoogleAuthSection() {
+  const utils = trpc.useUtils();
+  const query = trpc.ordering.googleAuthSettings.useQuery();
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [clientId, setClientId] = useState<string | null>(null);
+
+  const data = query.data;
+  const save = trpc.ordering.updateGoogleAuth.useMutation({
+    onSuccess: () => {
+      void utils.ordering.googleAuthSettings.invalidate();
+      setNotice({ kind: "ok", text: "Google sign-in settings saved." });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  if (!data) {
+    return (
+      <div className="mt-12 border border-royal-line p-6" data-testid="google-auth-section">
+        <p className={`${sectionTitle} flex items-center gap-2`}>
+          <KeyRound className="h-3.5 w-3.5" /> Customer Google sign-in
+        </p>
+        <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        </p>
+      </div>
+    );
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    save.mutate({ clientId: (clientId ?? data!.clientId).trim() });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-12 border border-royal-line p-6"
+      data-testid="google-auth-section"
+    >
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <KeyRound className="h-3.5 w-3.5" /> Customer Google sign-in
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Lets customers sign into the web shop with their Google account (phone
+        number is still collected once, so the kitchen can reach them). Create
+        a Web client in Google Cloud Console, add this site's origin, and paste
+        the client id here.{" "}
+        {data.live ? (
+          <span className="text-emerald-400">Live — the Google button is active on the shop.</span>
+        ) : (
+          <span className="text-amber-300">
+            Not configured — the shop shows the Google button as "available at launch".
+          </span>
+        )}
+      </p>
+
+      <label className="mt-6 block">
+        <span className={labelCls}>Google OAuth client id</span>
+        <input
+          data-testid="google-client-id"
+          className={inputCls}
+          value={clientId ?? data.clientId}
+          onChange={(e) => setClientId(e.target.value)}
+          placeholder="…apps.googleusercontent.com"
+          autoComplete="off"
+        />
+        <span className="mt-1 block text-xs text-royal-dim/70">
+          Leave empty to keep Google sign-in switched off.
+        </span>
+      </label>
+
+      {notice && (
+        <p
+          data-testid="google-auth-notice"
+          className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+        >
+          {notice.text}
+        </p>
+      )}
+      <button
+        data-testid="google-auth-save"
+        type="submit"
+        disabled={save.isPending}
+        className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+      >
+        {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        Save Google sign-in
+      </button>
+    </form>
+  );
+}
+
+export default function SettingsPage() {  const settingsQuery = trpc.settings.get.useQuery();  if (!settingsQuery.data) {
     return (
       <div className="mx-auto max-w-4xl">
         <p className={sectionTitle}>Settings · Restaurant</p>
@@ -1140,6 +1485,12 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
 
       {/* online payments (Paystack) — superadmin only */}
       {user?.role === "superadmin" && <PaymentsSection />}
+
+      {/* bank transfer at checkout — superadmin only */}
+      {user?.role === "superadmin" && <BankTransferSection />}
+
+      {/* customer Google sign-in — superadmin only */}
+      {user?.role === "superadmin" && <GoogleAuthSection />}
 
       {/* WhatsApp bot — credentials superadmin-only; log for ordering:view */}
       {perms.has("ordering", "view") && <WhatsappSection />}

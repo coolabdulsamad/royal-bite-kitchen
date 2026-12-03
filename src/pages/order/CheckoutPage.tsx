@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   ArrowLeft,
   Banknote,
   Bike,
+  Building2,
   Check,
+  Copy,
   CreditCard,
   MapPin,
   Minus,
@@ -29,6 +31,8 @@ import { APP, formatShopNaira } from "./shopTheme";
 const LAST_ORDER_KEY = "rbk_shop_last_order";
 /** Hand-off to the payment pages: reference + phone for auto-tracking. */
 export const PENDING_PAY_KEY = "rbk_shop_pending_pay";
+/** Bank-transfer hand-off: the track page shows where to send the money (v49). */
+export const TRANSFER_PAY_KEY = "rbk_shop_transfer_pay";
 
 /**
  * Guest checkout. The idempotency key is regenerated whenever the CART
@@ -54,17 +58,23 @@ export default function CheckoutPage() {
   const [phone, setPhone] = useState(customer?.phone ?? "");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
-  const [payMethod, setPayMethod] = useState<"pickup" | "online">("pickup");
+  /** v49: handover (cash/POS on handover), online (Paystack), transfer (manual bank transfer). */
+  const [payMethod, setPayMethod] = useState<"handover" | "online" | "transfer">("handover");
+  const [copiedAccount, setCopiedAccount] = useState(false);
   // Pickup at the counter or our own rider brings it to you.
   const [fulfillment, setFulfillment] = useState<"pickup" | "delivery">("pickup");
   // null zone = "Other areas" priced at the catalog default fee.
   const [zoneId, setZoneId] = useState<number | null>(null);
   const [address, setAddress] = useState("");
-  const [saveAddress, setSaveAddress] = useState(false);
-  const [addressLabel, setAddressLabel] = useState("");
+  // v49: signed-in customers default of saving new delivery addresses — the
+  // address book is the point of the account. Guests never see this.
+  const [saveAddress, setSaveAddress] = useState(true);
+  const [addressLabel, setAddressLabel] = useState("Home");
+  const [addressNotes, setAddressNotes] = useState("");
+  const [makeDefault, setMakeDefault] = useState(false);
   // Saved address chosen from the account list (null = typing a fresh one).
   const [savedAddressId, setSavedAddressId] = useState<number | null>(null);
-  // Exact pin from the map (informational — goes out with the address text).
+  // Exact pin from the map — saved to the address book with the pin (v49).
   const [pin, setPin] = useState<PickedLocation | null>(null);
   // One-time note from "order again" when some items could not be re-added.
   const [reorderNote] = useState(() => {
@@ -87,7 +97,17 @@ export default function CheckoutPage() {
     setSavedAddressId(id);
     if (id === null) return;
     const found = savedAddresses.find((a) => a.id === id);
-    if (found) setAddress(found.address);
+    if (found) {
+      setAddress(found.address);
+      if (found.lat != null && found.lng != null) {
+        setPin({ lat: found.lat, lng: found.lng, address: found.address });
+      }
+      // The area saved on the address drives the zone fee automatically.
+      if (found.area) {
+        const zone = zones.find((z) => z.name === found.area);
+        if (zone) setZoneId(zone.id);
+      }
+    }
   }
 
   function onMapPick(loc: PickedLocation) {
@@ -116,6 +136,24 @@ export default function CheckoutPage() {
         LAST_ORDER_KEY,
         JSON.stringify({ orderNo: res.orderNo, phone }),
       );
+      // Bank-transfer confirmation screen: remember where to send the money.
+      if (res.paymentMethod === "transfer" && res.transfer) {
+        try {
+          sessionStorage.setItem(
+            TRANSFER_PAY_KEY,
+            JSON.stringify({
+              orderNo: res.orderNo,
+              totalKobo: res.totalKobo,
+              ...res.transfer,
+            }),
+          );
+        } catch {
+          /* sessionStorage unavailable — the track page still shows the order */
+        }
+        clearCart();
+        navigate(`/order/track?no=${encodeURIComponent(res.orderNo)}&pay=transfer`);
+        return;
+      }
       clearCart();
       navigate(`/order/track?no=${encodeURIComponent(res.orderNo)}`);
     },
@@ -149,6 +187,7 @@ export default function CheckoutPage() {
   const minOrder = catalog.data?.minOrderKobo ?? 0;
   const belowMin = minOrder > 0 && subtotal < minOrder;
   const onlineAvailable = catalog.data?.payments.online ?? false;
+  const transferInfo = catalog.data?.payments.transfer ?? null;
 
   // Delivery facts from the catalog — zones carry their own fee; the
   // default fee covers "Other areas". The server re-resolves the fee, so
@@ -167,6 +206,20 @@ export default function CheckoutPage() {
         : (deliveryInfo?.defaultFeeKobo ?? 0)
       : 0;
   const total = subtotal + deliveryFeeKobo;
+
+  // v49: when the address book loads and the customer hasn't touched anything,
+  // preselect their default (or first) saved address and flip to delivery.
+  const defaultPickedRef = useRef(false);
+  useEffect(() => {
+    if (defaultPickedRef.current) return;
+    if (!customer || savedAddresses.length === 0 || savedAddressId !== null) return;
+    if (address.trim().length > 0) return;
+    defaultPickedRef.current = true;
+    const def = savedAddresses.find((a) => a.isDefault) ?? savedAddresses[0];
+    setFulfillment("delivery");
+    pickSavedAddress(def.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer, savedAddresses, savedAddressId, address]);
 
   const phoneDigits = phone.replace(/\D/g, "");
   const phoneValid = phoneDigits.length >= 7 && phoneDigits.length <= 15;
@@ -198,6 +251,10 @@ export default function CheckoutPage() {
             // fresh address — saved ones are already on the account.
             saveAddress: Boolean(customer) && savedAddressId === null && saveAddress,
             addressLabel: addressLabel.trim() || undefined,
+            addressLat: pin?.lat,
+            addressLng: pin?.lng,
+            addressNotes: addressNotes.trim() || undefined,
+            addressIsDefault: makeDefault,
           }
         : {}),
       items: lines.map((l) => ({
@@ -209,11 +266,15 @@ export default function CheckoutPage() {
     if (payMethod === "online" && onlineAvailable) {
       initPayment.mutate(payload);
     } else {
-      placeOrder.mutate(payload);
+      placeOrder.mutate({
+        ...payload,
+        paymentMethod: payMethod === "transfer" && transferInfo ? "transfer" : "handover",
+      });
     }
   }
 
   const payNow = payMethod === "online" && onlineAvailable;
+  const payTransfer = payMethod === "transfer" && transferInfo !== null;
 
   return (
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="checkout-page">
@@ -318,15 +379,17 @@ export default function CheckoutPage() {
                     <span className="font-semibold">{formatShopNaira(deliveryFeeKobo)}</span>
                   </div>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1">
-                  <span className="min-w-0 max-w-[55%] text-xs font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
+                <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 pt-1">
+                  <span className="min-w-0 max-w-[55%] text-xs font-bold uppercase leading-4 tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                     {payNow
-                      ? "Total · pay now online"
-                      : fulfillment === "delivery"
-                        ? "Total · pay when the rider arrives"
-                        : "Total · pay at pickup"}
+                      ? "Total · pay online"
+                      : payTransfer
+                        ? "Total · bank transfer"
+                        : fulfillment === "delivery"
+                          ? "Total · pay on delivery"
+                          : "Total · pay at pickup"}
                   </span>
-                  <span className="font-display text-2xl" style={{ color: APP.night }} data-testid="checkout-total">
+                  <span className="shrink-0 text-right font-display text-2xl" style={{ color: APP.night }} data-testid="checkout-total">
                     {formatShopNaira(total)}
                   </span>
                 </div>
@@ -511,9 +574,10 @@ export default function CheckoutPage() {
                       )}
                     </div>
 
-                    {/* Save-address toggle */}
+                    {/* Save-address toggle — signed-in customers (v49: label chips,
+                        rider notes, default flag; pin goes along automatically) */}
                     {customer && savedAddressId === null && address.trim().length >= 10 && (
-                      <div className="flex flex-wrap items-center gap-3" data-testid="save-address-row">
+                      <div className="space-y-3" data-testid="save-address-row">
                         <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                           <input
                             type="checkbox"
@@ -522,18 +586,47 @@ export default function CheckoutPage() {
                             className="h-4 w-4 accent-[#9333EA]"
                             data-testid="checkout-save-address"
                           />
-                          Save this address
+                          Save this address to my address book
                         </label>
                         {saveAddress && (
-                          <input
-                            value={addressLabel}
-                            onChange={(e) => setAddressLabel(e.target.value)}
-                            maxLength={40}
-                            placeholder="Label, e.g. Home or Office"
-                            className="min-w-40 flex-1 rounded-lg bg-white px-3 py-2 text-sm outline-none placeholder:opacity-40"
-                            style={{ border: `1px solid ${APP.cream}` }}
-                            data-testid="checkout-address-label"
-                          />
+                          <div className="space-y-3 rounded-2xl bg-white p-4" style={{ border: `1px solid ${APP.cream}` }}>
+                            <div className="flex flex-wrap gap-2" data-testid="checkout-address-label">
+                              {["Home", "Work", "Other"].map((lbl) => (
+                                <button
+                                  key={lbl}
+                                  type="button"
+                                  onClick={() => setAddressLabel(lbl)}
+                                  className="rounded-full px-4 py-1.5 text-xs font-bold"
+                                  style={{
+                                    background: addressLabel === lbl ? APP.purple : APP.cream,
+                                    color: addressLabel === lbl ? "#fff" : APP.ink,
+                                  }}
+                                  data-testid={`label-${lbl.toLowerCase()}`}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                            <input
+                              value={addressNotes}
+                              onChange={(e) => setAddressNotes(e.target.value)}
+                              maxLength={255}
+                              placeholder="Rider notes — gate code, landmark, call when you arrive…"
+                              className="w-full rounded-lg px-3 py-2.5 text-sm outline-none placeholder:opacity-40"
+                              style={{ background: APP.cream }}
+                              data-testid="checkout-address-notes"
+                            />
+                            <label className="flex items-center gap-2 text-xs font-semibold" style={{ color: APP.inkSoft }}>
+                              <input
+                                type="checkbox"
+                                checked={makeDefault}
+                                onChange={(e) => setMakeDefault(e.target.checked)}
+                                className="h-4 w-4 accent-[#9333EA]"
+                                data-testid="checkout-address-default"
+                              />
+                              Make this my default address
+                            </label>
+                          </div>
                         )}
                       </div>
                     )}
@@ -542,52 +635,114 @@ export default function CheckoutPage() {
               </section>
             )}
 
-            {/* Payment method — only when online payments are switched on */}
-            {onlineAvailable && (
+            {/* Payment method — handover always; online/transfer when configured */}
+            {(onlineAvailable || transferInfo) && (
               <section className="mt-6" data-testid="payment-method">
                 <p className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
                   How do you want to pay?
                 </p>
-                <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className={`mt-3 grid gap-3 ${onlineAvailable && transferInfo ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"}`}>
                   <button
                     type="button"
-                    onClick={() => setPayMethod("pickup")}
+                    onClick={() => setPayMethod("handover")}
                     className="rounded-2xl p-4 text-left transition-colors"
                     style={{
-                      border: `2px solid ${payMethod === "pickup" ? APP.purple : "transparent"}`,
+                      border: `2px solid ${payMethod === "handover" ? APP.purple : "transparent"}`,
                       background: "#fff",
                       boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
                     }}
                     data-testid="pay-method-pickup"
                   >
-                    <Banknote className="h-5 w-5" style={{ color: payMethod === "pickup" ? APP.purple : APP.inkSoft }} />
+                    <Banknote className="h-5 w-5" style={{ color: payMethod === "handover" ? APP.purple : APP.inkSoft }} />
                     <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>
                       {fulfillment === "delivery" ? "Pay on delivery" : "Pay at pickup"}
                     </p>
                     <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
                       {fulfillment === "delivery"
-                        ? "Cash or transfer when the rider arrives."
-                        : "Cash or transfer when you collect."}
+                        ? "Cash or POS when the rider arrives."
+                        : "Cash or POS when you collect."}
                     </p>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayMethod("online")}
-                    className="rounded-2xl p-4 text-left transition-colors"
-                    style={{
-                      border: `2px solid ${payMethod === "online" ? APP.purple : "transparent"}`,
-                      background: "#fff",
-                      boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
-                    }}
-                    data-testid="pay-method-online"
-                  >
-                    <CreditCard className="h-5 w-5" style={{ color: payMethod === "online" ? APP.purple : APP.inkSoft }} />
-                    <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>Pay now</p>
-                    <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
-                      Card, transfer or USSD — goes straight to the kitchen, paid.
-                    </p>
-                  </button>
+                  {onlineAvailable && (
+                    <button
+                      type="button"
+                      onClick={() => setPayMethod("online")}
+                      className="rounded-2xl p-4 text-left transition-colors"
+                      style={{
+                        border: `2px solid ${payMethod === "online" ? APP.purple : "transparent"}`,
+                        background: "#fff",
+                        boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
+                      }}
+                      data-testid="pay-method-online"
+                    >
+                      <CreditCard className="h-5 w-5" style={{ color: payMethod === "online" ? APP.purple : APP.inkSoft }} />
+                      <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>Pay now</p>
+                      <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
+                        Card, transfer or USSD — goes straight to the kitchen, paid.
+                      </p>
+                    </button>
+                  )}
+                  {transferInfo && (
+                    <button
+                      type="button"
+                      onClick={() => setPayMethod("transfer")}
+                      className="rounded-2xl p-4 text-left transition-colors"
+                      style={{
+                        border: `2px solid ${payMethod === "transfer" ? APP.purple : "transparent"}`,
+                        background: "#fff",
+                        boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
+                      }}
+                      data-testid="pay-method-transfer"
+                    >
+                      <Building2 className="h-5 w-5" style={{ color: payMethod === "transfer" ? APP.purple : APP.inkSoft }} />
+                      <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>Bank transfer</p>
+                      <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
+                        Transfer to our account — we confirm and start cooking.
+                      </p>
+                    </button>
+                  )}
                 </div>
+
+                {/* Transfer details — shown the moment transfer is picked */}
+                {payTransfer && transferInfo && (
+                  <div
+                    className="mt-3 rounded-2xl p-4"
+                    style={{ background: APP.nightSoft, color: APP.cream }}
+                    data-testid="transfer-details"
+                  >
+                    <p className="text-[11px] font-bold uppercase tracking-[0.18em]" style={{ color: APP.gold }}>
+                      Transfer {formatShopNaira(total)} to
+                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-lg font-bold tracking-wide" data-testid="transfer-account-number">
+                          {transferInfo.accountNumber}
+                        </p>
+                        <p className="mt-0.5 text-xs opacity-80">
+                          {transferInfo.bankName} · {transferInfo.accountName}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(transferInfo.accountNumber);
+                          setCopiedAccount(true);
+                          setTimeout(() => setCopiedAccount(false), 2000);
+                        }}
+                        className="flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold"
+                        style={{ background: APP.orange, color: "#fff" }}
+                        data-testid="transfer-copy"
+                      >
+                        {copiedAccount ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedAccount ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <p className="mt-3 text-[11px] leading-relaxed opacity-75">
+                      Place the order, then send the money. We'll confirm your transfer and
+                      start cooking — use your phone number as the transfer narration.
+                    </p>
+                  </div>
+                )}
               </section>
             )}
 
@@ -681,16 +836,22 @@ export default function CheckoutPage() {
                   : "Placing your order…"
                 : payNow
                   ? `Pay now · ${formatShopNaira(total)}`
-                  : `Place order · ${formatShopNaira(total)}`}
+                  : payTransfer
+                    ? `Place order · transfer ${formatShopNaira(total)}`
+                    : `Place order · ${formatShopNaira(total)}`}
             </button>
             <p className="mt-3 text-center text-[11px]" style={{ color: APP.inkSoft }}>
-              {deliveryAvailable
-                ? onlineAvailable
-                  ? "Pickup or our own-rider delivery — pay online or on handover."
-                  : "Pickup or our own-rider delivery — pay on handover."
-                : onlineAvailable
-                  ? "Pickup only for now — pay online or when you collect."
-                  : "Pickup only for now — pay when you collect."}
+              {(() => {
+                const ways = [
+                  onlineAvailable ? "online" : null,
+                  transferInfo ? "bank transfer" : null,
+                  "on handover",
+                ].filter(Boolean);
+                const how = `Pay ${ways.join(", ")}.`;
+                return deliveryAvailable
+                  ? `Pickup or our own-rider delivery. ${how}`
+                  : `Pickup only for now. ${how}`;
+              })()}
             </p>
             </div>
           </div>

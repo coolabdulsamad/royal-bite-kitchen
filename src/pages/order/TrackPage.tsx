@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowLeft, Bike, Check, ChefHat, Home, PackageCheck, ReceiptText, Phone } from "lucide-react";
+import { ArrowLeft, Bike, Building2, Check, ChefHat, Copy, Home, PackageCheck, ReceiptText, Phone } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { APP, formatShopNaira } from "./shopTheme";
+import { TRANSFER_PAY_KEY } from "./CheckoutPage";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
 
@@ -96,6 +97,27 @@ export default function TrackPage() {
   const idx = data ? stepIndex(data.status, data.fulfillment) : -1;
   const done = idx >= steps.length;
 
+  // Bank-transfer hand-off from checkout (v49): show where to send the money
+  // until the payment is confirmed. Clears once the order is paid.
+  const [copiedAccount, setCopiedAccount] = useState(false);
+  const transferPay = useMemo(() => {
+    if (params.get("pay") !== "transfer") return null;
+    try {
+      const raw = sessionStorage.getItem(TRANSFER_PAY_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        orderNo: string;
+        totalKobo: number;
+        bankName: string;
+        accountNumber: string;
+        accountName: string;
+      };
+      return data && parsed.orderNo === data.orderNo && !data.paid ? parsed : null;
+    } catch {
+      return null;
+    }
+  }, [params, data]);
+
   return (
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="track-page">
       <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
@@ -181,6 +203,49 @@ export default function TrackPage() {
                 {data.businessName}
               </p>
             </div>
+
+            {/* Bank-transfer payment instructions (v49) */}
+            {transferPay && (
+              <div
+                className="mt-4 rounded-2xl p-4 md:p-5"
+                style={{ background: APP.nightSoft, color: APP.cream }}
+                data-testid="track-transfer"
+              >
+                <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em]" style={{ color: APP.gold }}>
+                  <Building2 className="h-4 w-4" />
+                  Pay by bank transfer
+                </p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-display text-2xl">{formatShopNaira(transferPay.totalKobo)}</p>
+                    <p className="mt-1 text-lg font-bold tracking-wide" data-testid="track-transfer-account">
+                      {transferPay.accountNumber}
+                    </p>
+                    <p className="mt-0.5 text-xs opacity-80">
+                      {transferPay.bankName} · {transferPay.accountName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(transferPay.accountNumber);
+                      setCopiedAccount(true);
+                      setTimeout(() => setCopiedAccount(false), 2000);
+                    }}
+                    className="flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold"
+                    style={{ background: APP.orange, color: "#fff" }}
+                    data-testid="track-transfer-copy"
+                  >
+                    {copiedAccount ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedAccount ? "Copied" : "Copy account number"}
+                  </button>
+                </div>
+                <p className="mt-3 text-[11px] leading-relaxed opacity-75">
+                  Use your phone number as the transfer narration. We'll confirm your payment
+                  and start cooking — this page updates on its own.
+                </p>
+              </div>
+            )}
 
             <div className="lg:grid lg:grid-cols-2 lg:gap-6">
               <div>
@@ -317,12 +382,14 @@ export default function TrackPage() {
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t pt-3" style={{ borderColor: APP.cream }}>
                 <p className="min-w-0 max-w-[55%] text-xs font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                   {data.paid
-                    ? "Total · paid online"
-                    : isDelivery
-                      ? "Total · pay when the rider arrives"
-                      : "Total · pay at pickup"}
+                    ? "Total · paid"
+                    : transferPay
+                      ? "Total · bank transfer"
+                      : isDelivery
+                        ? "Total · pay when the rider arrives"
+                        : "Total · pay at pickup"}
                 </p>
-                <p className="font-display text-2xl" style={{ color: APP.night }} data-testid="track-total">
+                <p className="shrink-0 text-right font-display text-2xl" style={{ color: APP.night }} data-testid="track-total">
                   {formatShopNaira(data.totalKobo)}
                 </p>
               </div>

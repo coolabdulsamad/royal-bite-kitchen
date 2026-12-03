@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Bike,
   Clock,
   Flame,
   MapPin,
+  MessageCircle,
   Phone,
   Search,
   ShoppingBag,
   X,
 } from "lucide-react";
+import QRCode from "qrcode";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../api/router";
 import { trpc } from "@/providers/trpc";
@@ -253,7 +255,7 @@ export default function HomePage() {
               </div>
               <div className="flex gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:grid md:grid-cols-3 md:overflow-visible lg:grid-cols-6 xl:grid-cols-6">
                 {popular.map((item) => (
-                  <div key={item.id} className="w-40 shrink-0 md:w-auto">
+                  <div key={item.id} className="w-40 min-w-0 shrink-0 md:w-auto">
                     <DishCard item={item} onOpen={setOpenItem} />
                   </div>
                 ))}
@@ -291,6 +293,13 @@ export default function HomePage() {
             </section>
           ))}
         </>
+      )}
+
+      {/* WhatsApp ordering — chat us your order or scan the QR */}
+      {data?.whatsappNumber && (
+        <section className="px-5 pt-6" data-testid="home-whatsapp">
+          <WhatsappCard number={data.whatsappNumber} businessName={data.businessName} />
+        </section>
       )}
 
       {/* Info strip */}
@@ -368,3 +377,72 @@ export default function HomePage() {
 }
 
 export { DishImage };
+
+/**
+ * WhatsApp ordering card — tap to chat on the phone, or scan the QR from
+ * another device (printed table/counter copies come from manager Settings).
+ */
+function WhatsappCard({ number, businessName }: { number: string; businessName: string }) {
+  const [qr, setQr] = useState("");
+  const waLink = `https://wa.me/${number}?text=${encodeURIComponent(
+    `Hello ${businessName}! I'd like to place an order.`,
+  )}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    void QRCode.toDataURL(waLink, {
+      width: 320,
+      margin: 1,
+      color: { dark: "#241033", light: "#FFFFFF" },
+    }).then((url) => {
+      if (!cancelled) setQr(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [waLink]);
+
+  return (
+    <div
+      className="flex items-center gap-4 rounded-2xl p-4 md:p-5"
+      style={{ background: APP.night, color: APP.cream }}
+    >
+      <span
+        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
+        style={{ background: "#25D366", color: "#fff" }}
+      >
+        <MessageCircle className="h-6 w-6" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold md:text-base">Prefer to order on WhatsApp?</p>
+        <p className="mt-0.5 text-[11px] leading-4 opacity-80 md:text-xs">
+          Chat your order — we reply in minutes and confirm delivery right there.
+        </p>
+        <a
+          href={waLink}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white"
+          style={{ background: "#25D366" }}
+          data-testid="whatsapp-chat-cta"
+        >
+          <MessageCircle className="h-3.5 w-3.5" />
+          Chat now
+        </a>
+      </div>
+      {qr && (
+        <div className="hidden shrink-0 flex-col items-center sm:flex">
+          <img
+            src={qr}
+            alt={`Scan to chat with ${businessName} on WhatsApp`}
+            className="h-24 w-24 rounded-xl"
+            data-testid="whatsapp-qr"
+          />
+          <p className="mt-1.5 text-[9px] font-bold uppercase tracking-[0.2em] opacity-70">
+            Scan to chat
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

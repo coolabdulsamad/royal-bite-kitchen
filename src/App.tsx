@@ -11,6 +11,12 @@ import ShopOrdersPage from "@/pages/order/OrdersPage";
 import CheckoutPage from "@/pages/order/CheckoutPage";
 import TrackPage from "@/pages/order/TrackPage";
 import OrderAccountPage from "@/pages/order/AccountPage";
+import AddressesPage from "@/pages/order/AddressesPage";
+import FavoritesPage from "@/pages/order/FavoritesPage";
+import NotificationsPage from "@/pages/order/NotificationsPage";
+import TransactionsPage from "@/pages/order/TransactionsPage";
+import PromosPage from "@/pages/order/PromosPage";
+import HelpPage from "@/pages/order/HelpPage";
 import PayConfirmPage, { DevPayPage } from "@/pages/order/PayPages";
 import StaffPage from "@/pages/Staff";
 import AccountPage from "@/pages/Account";
@@ -56,6 +62,12 @@ export default function App() {
       <Route path="/order/checkout" element={<CheckoutPage />} />
       <Route path="/order/track" element={<TrackPage />} />
       <Route path="/order/account" element={<OrderAccountPage />} />
+      <Route path="/order/addresses" element={<AddressesPage />} />
+      <Route path="/order/favorites" element={<FavoritesPage />} />
+      <Route path="/order/notifications" element={<NotificationsPage />} />
+      <Route path="/order/transactions" element={<TransactionsPage />} />
+      <Route path="/order/promos" element={<PromosPage />} />
+      <Route path="/order/support" element={<HelpPage />} />
       <Route path="/order/pay/confirm" element={<PayConfirmPage />} />
       <Route path="/order/pay/dev" element={<DevPayPage />} />
       <Route

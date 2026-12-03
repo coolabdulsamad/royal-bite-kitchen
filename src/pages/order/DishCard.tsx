@@ -1,5 +1,6 @@
-import { Plus } from "lucide-react";
+import { Heart, Plus } from "lucide-react";
 import { APP, formatShopNaira } from "./shopTheme";
+import { useFavorites } from "./favorites";
 
 export interface ShopOption {
   id: number;
@@ -68,13 +69,38 @@ export function DishCard({
   onOpen: (item: ShopItem) => void;
   testid?: string;
 }) {
+  const [, favs] = useFavorites();
+  const loved = favs.has(item.id);
   return (
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className="overflow-hidden rounded-2xl bg-white text-left shadow-[0_2px_10px_rgba(36,16,51,0.08)]"
+      className="relative h-full w-full min-w-0 overflow-hidden rounded-2xl bg-white text-left shadow-[0_2px_10px_rgba(36,16,51,0.08)]"
       data-testid={testid ?? `dish-${item.id}`}
     >
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={loved ? `Remove ${item.name} from favorites` : `Save ${item.name} to favorites`}
+        onClick={(e) => {
+          e.stopPropagation();
+          favs.toggle(item.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.stopPropagation();
+            favs.toggle(item.id);
+          }
+        }}
+        className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-md transition-transform active:scale-90"
+        data-testid={`fav-${item.id}`}
+      >
+        <Heart
+          className="h-4 w-4"
+          style={{ color: APP.orange }}
+          fill={loved ? APP.orange : "none"}
+        />
+      </span>
       <DishImage item={item} className="h-36 w-full sm:h-44" />
       <div className="p-3">
         <div className="flex items-start justify-between gap-2">
