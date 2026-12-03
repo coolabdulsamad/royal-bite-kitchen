@@ -52,6 +52,8 @@ export default function PosPage() {
     orderId: number;
     orderNo: string;
     label: string;
+    /** Own-delivery fee stored on the order — part of the amount to collect. */
+    deliveryFeeKobo: number;
   } | null>(null);
   const [paymentProgress, setPaymentProgress] = useState<{
     paidKobo: number;
@@ -69,6 +71,9 @@ export default function PosPage() {
         orderId: number;
         orderNo: string;
         label: string;
+        /** Own-delivery fee from the order (Phase 6) — defaults to 0 for
+         *  handoffs written before this field existed. */
+        deliveryFeeKobo?: number;
         lines: Array<{
           /** null for partner items with no menu match — display only (id 0),
            *  the server charges the order's stored lines anyway. */
@@ -96,6 +101,7 @@ export default function PosPage() {
         orderId: payload.orderId,
         orderNo: payload.orderNo,
         label: payload.label,
+        deliveryFeeKobo: payload.deliveryFeeKobo ?? 0,
       });
     } catch {
       // corrupted handoff — ignore and start a normal sale
@@ -120,7 +126,8 @@ export default function PosPage() {
     () => discountKoboFor(discount, subtotalKobo),
     [discount, subtotalKobo],
   );
-  const totalKobo = subtotalKobo - discountKobo;
+  const totalKobo =
+    subtotalKobo - discountKobo + (orderHandoff?.deliveryFeeKobo ?? 0);
   const itemCount = cart.reduce((sum, l) => sum + l.quantity, 0);
 
   // ── Customer display: mirror cart / payment / completion ──
@@ -324,6 +331,7 @@ export default function PosPage() {
       setQuantity={setQuantity}
       subtotalKobo={subtotalKobo}
       discountKobo={discountKobo}
+      deliveryFeeKobo={orderHandoff?.deliveryFeeKobo ?? 0}
       totalKobo={totalKobo}
       discount={discount}
       setDiscount={setDiscount}
@@ -521,6 +529,7 @@ export default function PosPage() {
       {checkoutOpen && (
         <CheckoutModal
           totalKobo={totalKobo}
+          deliveryFeeKobo={orderHandoff?.deliveryFeeKobo ?? 0}
           lines={cart.map((l) => ({
             itemId: l.itemId,
             quantity: l.quantity,
@@ -582,6 +591,7 @@ function CartPanel({
   setQuantity,
   subtotalKobo,
   discountKobo,
+  deliveryFeeKobo,
   totalKobo,
   discount,
   setDiscount,
@@ -593,6 +603,8 @@ function CartPanel({
   setQuantity: (key: string, quantity: number) => void;
   subtotalKobo: number;
   discountKobo: number;
+  /** Own-delivery fee when paying a web/WhatsApp delivery order. */
+  deliveryFeeKobo: number;
   totalKobo: number;
   discount: Discount | null;
   setDiscount: (d: Discount | null) => void;
@@ -704,6 +716,12 @@ function CartPanel({
               {discountKobo > 0 ? `-${formatNaira(discountKobo)}` : "—"}
             </span>
           </p>
+          {deliveryFeeKobo > 0 && (
+            <p className="flex justify-between text-royal-dim">
+              <span>Delivery fee</span>
+              <span className="text-royal-cream">{formatNaira(deliveryFeeKobo)}</span>
+            </p>
+          )}
         </div>
 
         {discountOpen && (

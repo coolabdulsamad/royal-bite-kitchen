@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeft, ArrowRight, LogOut, PackageOpen, RefreshCcw, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bike, LogOut, MapPin, PackageOpen, RefreshCcw, Trash2, User } from "lucide-react";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../api/router";
 import { trpc } from "@/providers/trpc";
@@ -14,15 +14,31 @@ type MyOrder = RouterOutputs["webshop"]["myOrders"][number];
 const STATUS_LABEL: Record<string, string> = {
   placed: "Order received",
   preparing: "In the kitchen",
-  ready: "Ready for pickup",
+  ready: "Ready",
+  delivering: "Rider on the way",
+  delivered: "Delivered",
   served: "Served",
   completed: "Completed",
   cancelled: "Cancelled",
 };
 
+/** "Ready" means different things on pickup vs own-delivery tickets. */
+function orderStatusLabel(order: MyOrder): string {
+  if (order.status === "ready") {
+    return order.fulfillment === "delivery" ? "Ready — rider pickup" : "Ready for pickup";
+  }
+  return STATUS_LABEL[order.status] ?? order.status;
+}
+
 /** Live statuses get the purple pulse chip; everything else is quiet ink. */
 function isLiveStatus(status: string): boolean {
-  return status === "placed" || status === "preparing" || status === "ready";
+  return (
+    status === "placed" ||
+    status === "preparing" ||
+    status === "ready" ||
+    status === "delivering" ||
+    status === "delivered"
+  );
 }
 
 function formatPlaced(iso: string): string {
@@ -263,6 +279,19 @@ function AccountDashboard() {
 
   const orders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
 
+  // Phase 6 saved addresses — the checkout page offers to save after each
+  // delivery; here the customer can prune the list.
+  const utils = trpc.useUtils();
+  const addressesQ = trpc.webshop.myAddresses.useQuery(undefined, { retry: false });
+  const deleteAddress = trpc.webshop.deleteAddress.useMutation({
+    onSuccess: () => {
+      void utils.webshop.myAddresses.invalidate();
+      setNotice("Address removed.");
+    },
+    onError: (err) => setError(err.message),
+  });
+  const addresses = addressesQ.data ?? [];
+
   return (
     <div data-testid="account-dashboard">
       {/* Profile card */}
@@ -371,6 +400,46 @@ function AccountDashboard() {
         </p>
       )}
 
+      {/* Saved delivery addresses */}
+      {addressesQ.data && addresses.length > 0 && (
+        <section className="mt-8" style={{ border: `1px solid ${SHOP.line}` }} data-testid="account-addresses">
+          <p
+            className="flex items-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-[0.25em]"
+            style={{ background: SHOP.ink, color: SHOP.cream }}
+          >
+            <MapPin className="h-4 w-4" />
+            Saved addresses
+          </p>
+          <div className="divide-y" style={{ borderColor: SHOP.line }}>
+            {addresses.map((a) => (
+              <div key={a.id} className="flex items-start justify-between gap-3 px-4 py-3" data-testid={`address-row-${a.id}`}>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold uppercase tracking-wide">{a.label}</p>
+                  <p className="mt-0.5 break-words text-xs" style={{ color: SHOP.inkSoft }}>
+                    {a.address}
+                    {a.area ? ` · ${a.area}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => deleteAddress.mutate({ addressId: a.id })}
+                  disabled={deleteAddress.isPending}
+                  aria-label={`Delete ${a.label}`}
+                  className="mt-0.5 shrink-0 disabled:opacity-40"
+                  style={{ color: SHOP.inkSoft }}
+                  data-testid={`address-delete-${a.id}`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <p className="px-4 pb-3 pt-1 text-[11px]" style={{ color: SHOP.inkSoft }}>
+            Old orders keep their address — deleting only removes it from this list.
+          </p>
+        </section>
+      )}
+
       {/* Order history */}
       <section className="mt-8" data-testid="account-orders">
         <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
@@ -434,13 +503,26 @@ function OrderRow({
           }
           data-testid={`order-status-${order.orderNo}`}
         >
-          {STATUS_LABEL[order.status] ?? order.status}
+          {orderStatusLabel(order)}
         </span>
       </div>
       <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
         {formatPlaced(order.placedAt)} ·{" "}
         {order.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
       </p>
+      {order.fulfillment === "delivery" && (
+        <p
+          className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]"
+          style={{ color: SHOP.purple }}
+          data-testid={`order-delivery-${order.orderNo}`}
+        >
+          <Bike className="h-3 w-3" />
+          Own-rider delivery
+          {(order.deliveryFeeKobo ?? 0) > 0
+            ? ` · fee ${formatShopNaira(order.deliveryFeeKobo ?? 0)}`
+            : ""}
+        </p>
+      )}
       <div className="mt-2 flex items-center justify-between">
         <p className="text-sm font-extrabold">{formatShopNaira(order.totalKobo)}</p>
         <div className="flex gap-4">

@@ -382,6 +382,7 @@ function SaleDetailModal({
         lines: sale.lines,
         subtotalKobo: sale.subtotalKobo,
         discountKobo: sale.discountKobo,
+        deliveryFeeKobo: sale.deliveryFeeKobo,
         totalKobo: sale.totalKobo,
         customerName: sale.customerName,
         customerPhone: sale.customerPhone,

@@ -1,19 +1,44 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowLeft, Check, ChefHat, PackageCheck, ReceiptText, Phone } from "lucide-react";
+import { ArrowLeft, Bike, Check, ChefHat, Home, PackageCheck, ReceiptText, Phone } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { NOISE_BG, SHOP, formatShopNaira } from "./shopTheme";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
 
 /** Customer-facing steps; the kitchen track maps onto them. */
-const STEPS = [
+const STEPS_PICKUP = [
   { key: "placed", label: "Order received", icon: ReceiptText },
   { key: "preparing", label: "In the kitchen", icon: ChefHat },
   { key: "ready", label: "Ready for pickup", icon: PackageCheck },
 ] as const;
 
-function stepIndex(status: string): number {
+/** Own delivery adds the rider leg between "ready" and the handover. */
+const STEPS_DELIVERY = [
+  { key: "placed", label: "Order received", icon: ReceiptText },
+  { key: "preparing", label: "In the kitchen", icon: ChefHat },
+  { key: "delivering", label: "Rider on the way", icon: Bike },
+  { key: "delivered", label: "Delivered to you", icon: Home },
+] as const;
+
+function stepIndex(status: string, fulfillment: string): number {
+  if (fulfillment === "delivery") {
+    switch (status) {
+      case "placed":
+        return 0;
+      case "preparing":
+        return 1;
+      // ready → the rider is being assigned, treat as "on the way" pending
+      case "ready":
+      case "delivering":
+        return 2;
+      case "delivered":
+      case "completed":
+        return 4;
+      default:
+        return -1; // cancelled / served (never on a delivery ticket)
+    }
+  }
   switch (status) {
     case "placed":
       return 0;
@@ -66,7 +91,10 @@ export default function TrackPage() {
   }, [query.data, lookup]);
 
   const data = query.data;
-  const idx = data ? stepIndex(data.status) : -1;
+  const isDelivery = data?.fulfillment === "delivery";
+  const steps = isDelivery ? STEPS_DELIVERY : STEPS_PICKUP;
+  const idx = data ? stepIndex(data.status, data.fulfillment) : -1;
+  const done = idx >= steps.length;
 
   return (
     <div className="min-h-screen bg-[color:var(--shop-cream)] text-[color:var(--shop-ink)]" data-testid="track-page">
@@ -173,20 +201,20 @@ export default function TrackPage() {
               <>
                 {/* Status timeline */}
                 <ol className="mt-8 space-y-0" data-testid="track-timeline">
-                  {STEPS.map((s, i) => {
+                  {steps.map((s, i) => {
                     const reached = idx >= i;
                     const current = idx === i;
                     const Icon = s.icon;
                     return (
                       <li key={s.key} className="relative flex gap-4 pb-8" data-testid={`track-step-${s.key}`}>
-                        {i < STEPS.length - 1 && (
+                        {i < steps.length - 1 && (
                           <span
                             className="absolute left-[17px] top-9 h-full w-px"
                             style={{ background: reached && idx > i ? SHOP.purple : `${SHOP.ink}33` }}
                           />
                         )}
                         <span
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center ${current && data.status !== "served" && data.status !== "completed" ? "shop-status-live" : ""}`}
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center ${current && !done ? "shop-status-live" : ""}`}
                           style={{
                             border: `1px solid ${SHOP.line}`,
                             background: reached ? SHOP.purple : "transparent",
@@ -204,11 +232,20 @@ export default function TrackPage() {
                               Usually ready in about {data.prepNoticeMinutes} minutes.
                             </p>
                           )}
-                          {current && data.status === "ready" && (
+                          {current && data.status === "ready" && !isDelivery && (
                             <p className="mt-0.5 text-xs font-semibold" style={{ color: SHOP.purpleDeep }}>
                               {data.paid
                                 ? "Come to the counter — it's already paid."
                                 : "Come to the counter — pay when you collect."}
+                            </p>
+                          )}
+                          {current && (data.status === "ready" || data.status === "delivering") && isDelivery && (
+                            <p className="mt-0.5 text-xs font-semibold" style={{ color: SHOP.purpleDeep }}>
+                              {data.status === "ready"
+                                ? "The rider is picking it up now."
+                                : data.paid
+                                  ? "The rider is on the way — it's already paid."
+                                  : "The rider is on the way — pay when they arrive."}
                             </p>
                           )}
                         </div>
@@ -216,10 +253,32 @@ export default function TrackPage() {
                     );
                   })}
                 </ol>
-                {idx >= 3 && (
+                {done && (
                   <p className="mt-2 font-display text-2xl uppercase tracking-tight" data-testid="track-done">
                     All done — enjoy your meal!
                   </p>
+                )}
+
+                {/* Delivery address + fee for own-rider orders */}
+                {isDelivery && (
+                  <div
+                    className="mt-4 flex flex-wrap items-start gap-3 px-4 py-3 text-sm"
+                    style={{ border: `1px solid ${SHOP.line}`, color: SHOP.inkSoft }}
+                    data-testid="track-delivery-info"
+                  >
+                    <Bike className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-semibold" style={{ color: SHOP.ink }}>
+                        Delivery · {data.deliveryZone ?? "Own rider"}
+                        {(data.deliveryFeeKobo ?? 0) > 0
+                          ? ` · fee ${formatShopNaira(data.deliveryFeeKobo ?? 0)}`
+                          : ""}
+                      </p>
+                      {data.deliveryAddress && (
+                        <p className="mt-0.5 break-words">{data.deliveryAddress}</p>
+                      )}
+                    </div>
+                  </div>
                 )}
               </>
             )}
@@ -247,7 +306,11 @@ export default function TrackPage() {
               ))}
               <div className="flex items-center justify-between pt-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
-                  {data.paid ? "Total · paid online" : "Total · pay at pickup"}
+                  {data.paid
+                    ? "Total · paid online"
+                    : isDelivery
+                      ? "Total · pay when the rider arrives"
+                      : "Total · pay at pickup"}
                 </p>
                 <p className="font-display text-3xl" data-testid="track-total">
                   {formatShopNaira(data.totalKobo)}

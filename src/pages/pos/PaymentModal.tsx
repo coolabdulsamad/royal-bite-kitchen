@@ -26,6 +26,8 @@ export interface CompletedSaleResult {
   }>;
   subtotalKobo: number;
   discountKobo: number;
+  /** Own-delivery fee on web/WhatsApp orders — added on top of subtotal. */
+  deliveryFeeKobo?: number;
   totalKobo: number;
   /** Attached customer (regulars / credit tabs). */
   customerName?: string | null;
@@ -219,6 +221,7 @@ function CustomerPicker({
 
 export function CheckoutModal({
   totalKobo,
+  deliveryFeeKobo = 0,
   lines,
   discount,
   onSubmit,
@@ -228,6 +231,8 @@ export function CheckoutModal({
   offlineMode = false,
 }: {
   totalKobo: number;
+  /** Own-delivery fee inside totalKobo — shown as a breakdown line. */
+  deliveryFeeKobo?: number;
   lines: Array<{ itemId: number; quantity: number; optionIds: number[] }>;
   discount: { type: "percent" | "fixed"; value: number } | null;
   /** Parent-owned submit: saves online or queues offline. Must throw with a
@@ -373,6 +378,11 @@ export function CheckoutModal({
             <p className="mt-1 font-display text-3xl text-royal-cream">
               {formatNaira(totalKobo)}
             </p>
+            {deliveryFeeKobo > 0 && (
+              <p className="mt-0.5 text-xs text-royal-dim">
+                includes {formatNaira(deliveryFeeKobo)} delivery fee
+              </p>
+            )}
           </div>
           <button
             type="button"

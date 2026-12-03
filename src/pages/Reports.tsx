@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  Bike,
   Boxes,
   CalendarDays,
   CheckCircle2,
@@ -32,6 +33,7 @@ import {
 } from "recharts";
 import { trpc } from "@/providers/trpc";
 import { formatNaira } from "@contracts/money";
+import { ORDER_STATUS_LABEL, type OrderStatus } from "@contracts/orders";
 import { ORDER_SOURCES, ORDER_SOURCE_LABEL, type OrderSource } from "@contracts/partners";
 import { printProfitLoss, printTableReport } from "../lib/printReport";
 import { downloadCsv } from "../lib/csv";
@@ -66,7 +68,8 @@ type ReportKey =
   | "cashflow"
   | "payroll"
   | "debtors"
-  | "settlements";
+  | "settlements"
+  | "delivery";
 
 const REPORTS: { key: ReportKey; label: string }[] = [
   { key: "overview", label: "Overview" },
@@ -85,6 +88,7 @@ const REPORTS: { key: ReportKey; label: string }[] = [
   { key: "payroll", label: "Payroll" },
   { key: "debtors", label: "Customer debtors" },
   { key: "settlements", label: "Partner settlements" },
+  { key: "delivery", label: "Own delivery" },
 ];
 
 type Method = "cash" | "bank_pos" | "transfer";
@@ -1638,6 +1642,143 @@ function DebtorsPanel() {
 }
 
 /* ─── Partner settlements ─── */
+/**
+ * Own delivery (Phase 6) — web/WhatsApp orders carried by our own riders.
+ * Operational pipeline (zones, statuses, riders) comes from the orders
+ * table; "recognised fees" is the delivery-fee revenue already settled in
+ * completed sales, so it reconciles with the daily sales reports.
+ */
+function DeliveryPanel({ filters, staffList }: { filters: Filters; staffList?: { id: number; name: string; staffCode: string }[] }) {
+  const q = trpc.reports.deliverySummary.useQuery(filters.range);
+  const d = q.data;
+  const zones = d?.zones ?? [];
+  const riders = d?.riders ?? [];
+  const byStatus = d?.byStatus ?? [];
+  const maxStatus = Math.max(1, ...byStatus.map((s) => s.count));
+
+  return (
+    <Section icon={<Bike className="h-4 w-4" strokeWidth={2} />} title="Own delivery">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <KpiTile label="Delivery orders" value={String(d?.orderCount ?? 0)} testid="delivery-kpi-orders" />
+        <KpiTile label="Delivered" value={String(d?.deliveredCount ?? 0)} testid="delivery-kpi-delivered" />
+        <KpiTile label="Cancelled" value={String(d?.cancelledCount ?? 0)} testid="delivery-kpi-cancelled" tone="red" />
+        <KpiTile label="Fees booked" value={formatNaira(d?.feesKobo ?? 0)} testid="delivery-kpi-fees" tone="accent" />
+        <KpiTile label="Fee revenue (paid)" value={formatNaira(d?.recognisedFeesKobo ?? 0)} testid="delivery-kpi-recognised" tone="accent" />
+      </div>
+      <p className="mt-2 text-[11px] text-royal-dim">
+        "Fees booked" is charged on orders; "fee revenue (paid)" only counts settled sales — unpaid tickets haven't brought the fee in yet.
+      </p>
+
+      <div className="mt-4 flex justify-end">
+        <ActionBar
+          base="delivery"
+          onPrint={() =>
+            printTableReport({
+              title: "Own delivery",
+              subtitle: `${filterSuffix(filters, staffList)} · generated ${new Date().toLocaleString("en-NG")}`,
+              columns: [
+                { label: "Zone" },
+                { label: "Orders", align: "right" },
+                { label: "Delivered", align: "right" },
+                { label: "Fees", align: "right" },
+              ],
+              rows: zones.map((z) => [
+                z.zoneName,
+                String(z.orderCount),
+                String(z.deliveredCount),
+                formatNaira(z.feesKobo),
+              ]),
+            })
+          }
+          onCsv={() =>
+            downloadCsv(
+              `own-delivery_${filters.range.from}_${filters.range.to}.csv`,
+              ["Zone", "Orders", "Delivered", "Fees (₦)"],
+              zones.map((z) => [z.zoneName, z.orderCount, z.deliveredCount, z.feesKobo / 100]),
+            )
+          }
+          csvDisabled={zones.length === 0}
+        />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        {/* Zones */}
+        <div className="border border-royal-line p-4" data-testid="delivery-zones">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-royal-dim">By zone</p>
+          {zones.length === 0 ? (
+            <p className="mt-4 text-sm text-royal-dim">No own-delivery orders in this period.</p>
+          ) : (
+            <table className="mt-3 w-full text-sm">
+              <thead>
+                <tr className="border-b border-royal-line text-left text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim">
+                  <th className="py-2">Zone</th>
+                  <th className="py-2 text-right">Orders</th>
+                  <th className="py-2 text-right">Delivered</th>
+                  <th className="py-2 text-right">Fees</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-royal-line">
+                {zones.map((z) => (
+                  <tr key={z.zoneName} data-testid={`delivery-zone-${z.zoneName}`}>
+                    <td className="py-2 text-sm font-semibold text-royal-cream">{z.zoneName}</td>
+                    <td className="py-2 text-right text-xs text-royal-dim">{z.orderCount}</td>
+                    <td className="py-2 text-right text-xs text-royal-dim">{z.deliveredCount}</td>
+                    <td className="py-2 text-right text-xs text-royal-accent">{formatNaira(z.feesKobo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Status pipeline */}
+        <div className="border border-royal-line p-4" data-testid="delivery-status">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-royal-dim">Pipeline</p>
+          <BarList
+            testid="delivery-status-bars"
+            empty="No own-delivery orders in this period."
+            rows={byStatus.map((s) => ({
+              label: ORDER_STATUS_LABEL[s.status as OrderStatus] ?? s.status,
+              value: String(s.count),
+              pct: s.count / maxStatus,
+            }))}
+          />
+        </div>
+
+        {/* Riders */}
+        <div className="border border-royal-line p-4" data-testid="delivery-riders">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.25em] text-royal-dim">By rider</p>
+          {riders.length === 0 ? (
+            <p className="mt-4 text-sm text-royal-dim">No rider assignments in this period.</p>
+          ) : (
+            <table className="mt-3 w-full text-sm">
+              <thead>
+                <tr className="border-b border-royal-line text-left text-[10px] font-semibold uppercase tracking-[0.2em] text-royal-dim">
+                  <th className="py-2">Rider</th>
+                  <th className="py-2 text-right">Trips</th>
+                  <th className="py-2 text-right">Delivered</th>
+                  <th className="py-2 text-right">Fees</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-royal-line">
+                {riders.map((r) => (
+                  <tr key={r.riderId ?? "none"} data-testid={`delivery-rider-${r.riderId ?? "none"}`}>
+                    <td className="py-2 text-sm font-semibold text-royal-cream">{r.riderName}</td>
+                    <td className="py-2 text-right text-xs text-royal-dim">{r.orderCount}</td>
+                    <td className="py-2 text-right text-xs text-royal-dim">{r.deliveredCount}</td>
+                    <td className="py-2 text-right text-xs text-royal-accent">{formatNaira(r.feesKobo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+      {q.error && <p className="mt-3 text-sm text-red-400">{q.error.message}</p>}
+    </Section>
+  );
+}
+
 function SettlementsPanel({ filters, staffList }: { filters: Filters; staffList?: { id: number; name: string; staffCode: string }[] }) {
   const q = trpc.reports.partnerSettlements.useQuery(filters.range);
   const partners = q.data?.partners ?? [];
@@ -1916,6 +2057,7 @@ export default function ReportsPage() {
         {report === "payroll" && <PayrollPanel filters={filters} staffList={staffList} />}
         {report === "debtors" && <DebtorsPanel />}
         {report === "settlements" && <SettlementsPanel filters={filters} staffList={staffList} />}
+        {report === "delivery" && <DeliveryPanel filters={filters} staffList={staffList} />}
       </div>
 
       <p className="flex items-center gap-2 text-[11px] text-royal-dim">

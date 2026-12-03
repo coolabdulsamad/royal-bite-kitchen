@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeft, Minus, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Bike, MapPin, Minus, Plus, Trash2 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import {
   cartTotalKobo,
@@ -28,6 +28,10 @@ export const PENDING_PAY_KEY = "rbk_shop_pending_pay";
  * v43: when online payments are enabled the customer chooses "Pay at pickup"
  * (order first, pay at the counter) or "Pay now" (Paystack first — the
  * kitchen only sees the order once the money lands).
+ *
+ * Phase 6: when own delivery is enabled the customer picks pickup or our own
+ * rider, chooses a delivery zone (or "Other areas" at the default fee), and
+ * enters an address — signed-in customers can reuse or save addresses.
  */
 export default function CheckoutPage() {
   const [cart, setCart] = useCart();
@@ -40,6 +44,15 @@ export default function CheckoutPage() {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [payMethod, setPayMethod] = useState<"pickup" | "online">("pickup");
+  // Phase 6: pickup at the counter or our own rider brings it to you.
+  const [fulfillment, setFulfillment] = useState<"pickup" | "delivery">("pickup");
+  // null zone = "Other areas" priced at the catalog default fee.
+  const [zoneId, setZoneId] = useState<number | null>(null);
+  const [address, setAddress] = useState("");
+  const [saveAddress, setSaveAddress] = useState(false);
+  const [addressLabel, setAddressLabel] = useState("");
+  // Saved address chosen from the account list (null = typing a fresh one).
+  const [savedAddressId, setSavedAddressId] = useState<number | null>(null);
   // One-time note from "order again" when some items could not be re-added.
   const [reorderNote] = useState(() => {
     try {
@@ -50,6 +63,19 @@ export default function CheckoutPage() {
       return "";
     }
   });
+
+  // Saved addresses only exist for signed-in customers.
+  const addressesQ = trpc.webshop.myAddresses.useQuery(undefined, {
+    enabled: Boolean(customer),
+  });
+  const savedAddresses = addressesQ.data ?? [];
+
+  function pickSavedAddress(id: number | null) {
+    setSavedAddressId(id);
+    if (id === null) return;
+    const found = savedAddresses.find((a) => a.id === id);
+    if (found) setAddress(found.address);
+  }
 
   const lines = useMemo(() => cart, [cart]);
 
@@ -96,17 +122,41 @@ export default function CheckoutPage() {
     onError: (err) => setError(err.message),
   });
 
-  const total = cartTotalKobo(cart);
+  const subtotal = cartTotalKobo(cart);
   const minOrder = catalog.data?.minOrderKobo ?? 0;
-  const belowMin = minOrder > 0 && total < minOrder;
+  const belowMin = minOrder > 0 && subtotal < minOrder;
   const onlineAvailable = catalog.data?.payments.online ?? false;
+
+  // Delivery facts from the catalog — zones carry their own fee; the
+  // default fee covers "Other areas". The server re-resolves the fee, so
+  // the number shown here is informational, never authoritative.
+  const deliveryInfo = catalog.data?.delivery ?? null;
+  const deliveryAvailable =
+    (catalog.data?.deliveryEnabled ?? false) &&
+    (deliveryInfo?.enabled ?? false);
+  const pickupAvailable = catalog.data?.pickupEnabled ?? true;
+  const zones = deliveryInfo?.zones ?? [];
+  const chosenZone = zoneId === null ? null : (zones.find((z) => z.id === zoneId) ?? null);
+  const deliveryFeeKobo =
+    fulfillment === "delivery"
+      ? chosenZone
+        ? chosenZone.feeKobo
+        : (deliveryInfo?.defaultFeeKobo ?? 0)
+      : 0;
+  const total = subtotal + deliveryFeeKobo;
 
   const phoneDigits = phone.replace(/\D/g, "");
   const phoneValid = phoneDigits.length >= 7 && phoneDigits.length <= 15;
   const nameValid = name.trim().length >= 2;
+  const addressValid = fulfillment !== "delivery" || address.trim().length >= 10;
   const pending = placeOrder.isPending || initPayment.isPending;
   const canPlace =
-    cart.length > 0 && nameValid && phoneValid && !belowMin && !pending;
+    cart.length > 0 &&
+    nameValid &&
+    phoneValid &&
+    addressValid &&
+    !belowMin &&
+    !pending;
 
   function submit() {
     setError("");
@@ -116,6 +166,17 @@ export default function CheckoutPage() {
       customerName: name.trim(),
       customerPhone: phone,
       notes: notes.trim() || undefined,
+      fulfillment,
+      ...(fulfillment === "delivery"
+        ? {
+            deliveryAddress: address.trim(),
+            deliveryZoneId: zoneId,
+            // Saving only makes sense for a signed-in customer typing a
+            // fresh address — saved ones are already on the account.
+            saveAddress: Boolean(customer) && savedAddressId === null && saveAddress,
+            addressLabel: addressLabel.trim() || undefined,
+          }
+        : {}),
       items: lines.map((l) => ({
         itemId: l.itemId,
         quantity: l.quantity,
@@ -214,19 +275,182 @@ export default function CheckoutPage() {
               ))}
             </div>
 
-            <div className="mt-4 flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
-                {payMethod === "online" && onlineAvailable ? "Total · pay now online" : "Total · pay at pickup"}
-              </p>
-              <p className="font-display text-3xl" data-testid="checkout-total">
-                {formatShopNaira(total)}
-              </p>
+            <div className="mt-4 space-y-1">
+              <div className="flex items-center justify-between text-sm">
+                <p style={{ color: SHOP.inkSoft }}>Food subtotal</p>
+                <p className="font-semibold">{formatShopNaira(subtotal)}</p>
+              </div>
+              {fulfillment === "delivery" && (
+                <div className="flex items-center justify-between text-sm" data-testid="delivery-fee-row">
+                  <p style={{ color: SHOP.inkSoft }}>
+                    Delivery · {chosenZone ? chosenZone.name : "Other areas"}
+                  </p>
+                  <p className="font-semibold">{formatShopNaira(deliveryFeeKobo)}</p>
+                </div>
+              )}
+              <div className="flex items-center justify-between pt-1">
+                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+                  {payMethod === "online" && onlineAvailable ? "Total · pay now online" : fulfillment === "delivery" ? "Total · pay when the rider arrives" : "Total · pay at pickup"}
+                </p>
+                <p className="font-display text-3xl" data-testid="checkout-total">
+                  {formatShopNaira(total)}
+                </p>
+              </div>
             </div>
             {belowMin && (
               <p className="mt-2 text-sm font-semibold" style={{ color: SHOP.orange }} data-testid="min-order-note">
                 Minimum order is {formatShopNaira(minOrder)} — add{" "}
-                {formatShopNaira(minOrder - total)} more.
+                {formatShopNaira(minOrder - subtotal)} more.
               </p>
+            )}
+
+            {/* Fulfillment — pickup at the counter or our own rider */}
+            {pickupAvailable && deliveryAvailable && (
+              <div className="mt-8" data-testid="fulfillment-picker">
+                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+                  How do you want your order?
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setFulfillment("pickup")}
+                    className="px-4 py-4 text-left transition-colors"
+                    style={{
+                      border: `1px solid ${fulfillment === "pickup" ? SHOP.purple : SHOP.line}`,
+                      background: fulfillment === "pickup" ? `${SHOP.purple}14` : "transparent",
+                    }}
+                    data-testid="fulfillment-pickup"
+                  >
+                    <p className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                      <MapPin className="h-4 w-4" /> Pickup
+                    </p>
+                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                      You collect at {catalog.data?.businessName ?? "the counter"} — no delivery fee.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFulfillment("delivery")}
+                    className="px-4 py-4 text-left transition-colors"
+                    style={{
+                      border: `1px solid ${fulfillment === "delivery" ? SHOP.purple : SHOP.line}`,
+                      background: fulfillment === "delivery" ? `${SHOP.purple}14` : "transparent",
+                    }}
+                    data-testid="fulfillment-delivery"
+                  >
+                    <p className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
+                      <Bike className="h-4 w-4" /> Delivery
+                    </p>
+                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                      Our own rider brings it to your door.
+                    </p>
+                  </button>
+                </div>
+
+                {/* Zone picker + address — only when delivering */}
+                {fulfillment === "delivery" && (
+                  <div className="mt-4 space-y-4" data-testid="delivery-details">
+                    <div>
+                      <label htmlFor="co-zone" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                        Delivery area
+                      </label>
+                      <select
+                        id="co-zone"
+                        value={zoneId === null ? "" : String(zoneId)}
+                        onChange={(e) =>
+                          setZoneId(e.target.value === "" ? null : Number(e.target.value))
+                        }
+                        className="mt-1 w-full bg-transparent py-2.5 text-base outline-none"
+                        style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                        data-testid="checkout-zone"
+                      >
+                        <option value="">
+                          Other areas — {formatShopNaira(deliveryInfo?.defaultFeeKobo ?? 0)}
+                        </option>
+                        {zones.map((z) => (
+                          <option key={z.id} value={z.id}>
+                            {z.name} — {formatShopNaira(z.feeKobo)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {customer && savedAddresses.length > 0 && (
+                      <div>
+                        <label htmlFor="co-saved-address" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                          Use a saved address
+                        </label>
+                        <select
+                          id="co-saved-address"
+                          value={savedAddressId === null ? "" : String(savedAddressId)}
+                          onChange={(e) =>
+                            pickSavedAddress(e.target.value === "" ? null : Number(e.target.value))
+                          }
+                          className="mt-1 w-full bg-transparent py-2.5 text-base outline-none"
+                          style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                          data-testid="checkout-saved-address"
+                        >
+                          <option value="">Type a new address…</option>
+                          {savedAddresses.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label} — {a.address}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor="co-address" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                        Delivery address
+                      </label>
+                      <textarea
+                        id="co-address"
+                        value={address}
+                        onChange={(e) => {
+                          setAddress(e.target.value);
+                          // Editing the text manually breaks the link to a saved address.
+                          if (savedAddressId !== null) setSavedAddressId(null);
+                        }}
+                        rows={2}
+                        maxLength={255}
+                        placeholder="House number, street, landmark — the rider needs enough detail to find you"
+                        className="mt-1 w-full resize-none bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
+                        style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                        data-testid="checkout-address"
+                      />
+                      {!addressValid && (
+                        <p className="mt-1 text-[11px] font-semibold" style={{ color: SHOP.orange }}>
+                          Please give a fuller address so the rider can find you.
+                        </p>
+                      )}
+                    </div>
+                    {customer && savedAddressId === null && address.trim().length >= 10 && (
+                      <div className="flex flex-wrap items-center gap-3" data-testid="save-address-row">
+                        <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                          <input
+                            type="checkbox"
+                            checked={saveAddress}
+                            onChange={(e) => setSaveAddress(e.target.checked)}
+                            className="h-4 w-4 accent-[#9333EA]"
+                            data-testid="checkout-save-address"
+                          />
+                          Save this address
+                        </label>
+                        {saveAddress && (
+                          <input
+                            value={addressLabel}
+                            onChange={(e) => setAddressLabel(e.target.value)}
+                            maxLength={40}
+                            placeholder="Label, e.g. Home or Office"
+                            className="min-w-40 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:opacity-40"
+                            style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                            data-testid="checkout-address-label"
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Payment method — only when online payments are switched on */}
@@ -246,9 +470,13 @@ export default function CheckoutPage() {
                     }}
                     data-testid="pay-method-pickup"
                   >
-                    <p className="text-sm font-bold uppercase tracking-wide">Pay at pickup</p>
+                    <p className="text-sm font-bold uppercase tracking-wide">
+                      {fulfillment === "delivery" ? "Pay on delivery" : "Pay at pickup"}
+                    </p>
                     <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
-                      Order now, pay cash or transfer when you collect.
+                      {fulfillment === "delivery"
+                        ? "Order now, pay cash or transfer when the rider arrives."
+                        : "Order now, pay cash or transfer when you collect."}
                     </p>
                   </button>
                   <button
@@ -363,9 +591,13 @@ export default function CheckoutPage() {
                   : `Place order · ${formatShopNaira(total)}`}
             </button>
             <p className="mt-3 text-center text-[11px]" style={{ color: SHOP.inkSoft }}>
-              {onlineAvailable
-                ? "Pickup only for now — pay online or when you collect."
-                : "Pickup only for now — pay when you collect."}
+              {deliveryAvailable
+                ? onlineAvailable
+                  ? "Pickup or our own-rider delivery — pay online or on handover."
+                  : "Pickup or our own-rider delivery — pay on handover."
+                : onlineAvailable
+                  ? "Pickup only for now — pay online or when you collect."
+                  : "Pickup only for now — pay when you collect."}
             </p>
           </>
         )}

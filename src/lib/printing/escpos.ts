@@ -26,6 +26,8 @@ export interface ReceiptData {
   }>;
   subtotalKobo: number;
   discountKobo: number;
+  /** Own-delivery fee on web/WhatsApp orders — added on top of subtotal. */
+  deliveryFeeKobo?: number;
   totalKobo: number;
   /** Attached customer (regulars / credit tabs). */
   customerName?: string | null;
@@ -224,6 +226,8 @@ export function receiptToEscPos(
   // Totals
   b.leftRight("Subtotal", money(sale.subtotalKobo), width);
   if (sale.discountKobo > 0) b.leftRight("Discount", `-${money(sale.discountKobo)}`, width);
+  if ((sale.deliveryFeeKobo ?? 0) > 0)
+    b.leftRight("Delivery fee", money(sale.deliveryFeeKobo ?? 0), width);
   b.raw(...boldCmd(true)).raw(...sizeCmd(true, false));
   b.leftRight("TOTAL", money(sale.totalKobo), width / 2);
   b.raw(...sizeCmd(false, false)).raw(...boldCmd(false));

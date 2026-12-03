@@ -12,15 +12,17 @@ import {
   X,
 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
+import { useAuth } from "@/lib/auth";
 import { usePerms } from "@/lib/perms";
 import { printerManager, usePrinter } from "@/lib/printing/printer";
 import { formatNaira } from "@contracts/money";
 import {
   ACTIVE_ORDER_STATUSES,
-  NEXT_ORDER_STATUS,
+  nextOrderStep,
   ORDER_ELAPSED_LATE_MIN,
   ORDER_ELAPSED_WARN_MIN,
   ORDER_STATUS_LABEL,
+  type OrderAdvanceStep,
   type OrderStatus,
 } from "@contracts/orders";
 import { ORDER_SOURCE_LABEL } from "@contracts/partners";
@@ -40,6 +42,8 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
   { key: "placed", label: "Placed" },
   { key: "preparing", label: "Preparing" },
   { key: "ready", label: "Ready" },
+  { key: "delivering", label: "On the way" },
+  { key: "delivered", label: "Delivered" },
   { key: "served", label: "Served" },
   { key: "completed", label: "Done" },
   { key: "cancelled", label: "Cancelled" },
@@ -70,7 +74,14 @@ function beepNewOrder() {
   }
 }
 
-const BOARD_COLUMNS: OrderStatus[] = ["placed", "preparing", "ready", "served"];
+/**
+ * Base kitchen columns. "delivering"/"delivered" are appended at render
+ * time when rider work is on the board, so the board stays compact when
+ * there is no own-delivery traffic.
+ */
+const BOARD_COLUMNS_BASE: OrderStatus[] = ["placed", "preparing", "ready"];
+const BOARD_COLUMNS_RIDER: OrderStatus[] = ["delivering", "delivered"];
+const BOARD_COLUMNS_END: OrderStatus = "served";
 
 function elapsedMinutes(createdAt: string, now: number): number {
   return Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 60000));
@@ -85,9 +96,11 @@ export default function OrdersPage() {
   const navigate = useNavigate();
   const { settings: printerSettings, direct } = usePrinter();
   const { has } = usePerms();
+  const { user } = useAuth();
   const canManageOrders = has("orders", "manage");
   const canPay = has("pos", "manage");
   const canSeePartners = has("partners", "view");
+  const isRider = user?.role === "rider";
 
   const [filter, setFilter] = useState<Filter>("active");
   const [newOpen, setNewOpen] = useState(false);
@@ -119,8 +132,27 @@ export default function OrdersPage() {
     },
   });
   const claimPrinted = trpc.orders.markTicketsPrinted.useMutation();
+  const riderAdvance = trpc.orders.riderAdvance.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  const assignRider = trpc.orders.assignRider.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  // Only managers dispatch riders — rider accounts never need this list.
+  const ridersQuery = trpc.orders.riders.useQuery(undefined, {
+    enabled: canManageOrders,
+  });
+  const riders = ridersQuery.data ?? [];
 
   const orders = useMemo(() => query.data ?? [], [query.data]);
+
+  // Rider columns only appear while rider work is actually on the board.
+  const boardColumns = useMemo<OrderStatus[]>(() => {
+    const riderCols = BOARD_COLUMNS_RIDER.filter((c) =>
+      orders.some((o) => o.status === c),
+    );
+    return [...BOARD_COLUMNS_BASE, ...riderCols, BOARD_COLUMNS_END];
+  }, [orders]);
 
   // ── New delivery orders: beep + auto-print the kitchen ticket ──
   // The claim mutation makes exactly one board screen print each ticket, even
@@ -173,6 +205,9 @@ export default function OrdersPage() {
         orderId: order.id,
         orderNo: order.orderNo,
         label: order.label,
+        // Own-delivery fee — the POS adds it to the total so the cashier
+        // collects exactly what the server charges.
+        deliveryFeeKobo: order.deliveryFeeKobo ?? 0,
         lines: order.lines.map((l) => ({
           itemId: l.itemId,
           itemName: l.itemName,
@@ -293,9 +328,12 @@ export default function OrdersPage() {
           </button>
         </p>
       )}
-      {(advance.error || cancel.error) && (
+      {(advance.error || cancel.error || riderAdvance.error || assignRider.error) && (
         <p className="mx-4 mt-3 border border-rose-400/40 bg-rose-400/10 px-3 py-2 text-xs text-rose-300 sm:mx-6">
-          {advance.error?.message ?? cancel.error?.message}
+          {advance.error?.message ??
+            cancel.error?.message ??
+            riderAdvance.error?.message ??
+            assignRider.error?.message}
         </p>
       )}
 
@@ -320,7 +358,7 @@ export default function OrdersPage() {
 
         {query.data && boardMode && (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {BOARD_COLUMNS.map((col) => {
+            {boardColumns.map((col) => {
               const tickets = orders.filter((o) => o.status === col);
               return (
                 <section key={col} className="flex min-h-0 flex-col">
@@ -338,9 +376,23 @@ export default function OrdersPage() {
                         now={now}
                         canManage={canManageOrders}
                         canPay={canPay}
+                        isRider={isRider}
+                        riderId={user?.id ?? null}
+                        riders={riders}
                         printerReady={direct !== null}
-                        pending={advance.isPending || cancel.isPending}
+                        pending={
+                          advance.isPending ||
+                          cancel.isPending ||
+                          riderAdvance.isPending ||
+                          assignRider.isPending
+                        }
                         onAdvance={(to) => advance.mutate({ orderId: o.id, to })}
+                        onRiderAdvance={(to) =>
+                          riderAdvance.mutate({ orderId: o.id, to })
+                        }
+                        onAssignRider={(riderId) =>
+                          assignRider.mutate({ orderId: o.id, riderId })
+                        }
                         onPay={() => payOrder(o)}
                         onPrint={() => printTicket(o)}
                         onCancel={() => setCancelling(o)}
@@ -362,9 +414,23 @@ export default function OrdersPage() {
                 now={now}
                 canManage={canManageOrders}
                 canPay={canPay}
+                isRider={isRider}
+                riderId={user?.id ?? null}
+                riders={riders}
                 printerReady={direct !== null}
-                pending={advance.isPending || cancel.isPending}
+                pending={
+                  advance.isPending ||
+                  cancel.isPending ||
+                  riderAdvance.isPending ||
+                  assignRider.isPending
+                }
                 onAdvance={(to) => advance.mutate({ orderId: o.id, to })}
+                onRiderAdvance={(to) =>
+                  riderAdvance.mutate({ orderId: o.id, to })
+                }
+                onAssignRider={(riderId) =>
+                  assignRider.mutate({ orderId: o.id, riderId })
+                }
                 onPay={() => payOrder(o)}
                 onPrint={() => printTicket(o)}
                 onCancel={() => setCancelling(o)}
@@ -411,9 +477,14 @@ function TicketCard({
   now,
   canManage,
   canPay,
+  isRider,
+  riderId,
+  riders,
   printerReady,
   pending,
   onAdvance,
+  onRiderAdvance,
+  onAssignRider,
   onPay,
   onPrint,
   onCancel,
@@ -422,9 +493,14 @@ function TicketCard({
   now: number;
   canManage: boolean;
   canPay: boolean;
+  isRider: boolean;
+  riderId: number | null;
+  riders: Array<{ id: number; name: string }>;
   printerReady: boolean;
   pending: boolean;
-  onAdvance: (to: "preparing" | "ready" | "served") => void;
+  onAdvance: (to: OrderAdvanceStep) => void;
+  onRiderAdvance: (to: "delivering" | "delivered") => void;
+  onAssignRider: (riderId: number | null) => void;
   onPay: () => void;
   onPrint: () => void;
   onCancel: () => void;
@@ -439,7 +515,21 @@ function TicketCard({
       : min >= ORDER_ELAPSED_WARN_MIN
         ? "border-amber-400/50 text-amber-300"
         : "border-royal-line text-royal-dim";
-  const next = NEXT_ORDER_STATUS[order.status];
+  const next = nextOrderStep(order.status, order.fulfillment);
+  /** Own delivery = web/WhatsApp orders our riders carry (never partner fleets). */
+  const ownDelivery =
+    order.fulfillment === "delivery" &&
+    (order.source === "web" || order.source === "whatsapp");
+  /** The signed-in rider is the courier on this ticket. */
+  const mineAsRider = isRider && riderId !== null && order.riderId === riderId;
+  /** Rider self-service step: ready → delivering → delivered. */
+  const riderStep: "delivering" | "delivered" | null = mineAsRider
+    ? order.status === "ready"
+      ? "delivering"
+      : order.status === "delivering"
+        ? "delivered"
+        : null
+    : null;
 
   return (
     <article
@@ -534,19 +624,32 @@ function TicketCard({
         {order.label}
       </p>
 
-      {/* Delivery details for partner orders */}
+      {/* Delivery details — partner fleets and our own riders */}
       {order.source !== "pos" && (
         <div className="mt-2 space-y-0.5 border border-royal-line/70 bg-royal-surface/40 px-2 py-1.5 text-xs text-royal-dim">
           <p className="flex items-center gap-1.5">
             <Bike className="h-3 w-3 shrink-0" strokeWidth={1.75} />
             <span className="min-w-0 break-all">
-              {ORDER_SOURCE_LABEL[order.source]} delivery
-              {order.externalId ? ` · ${order.externalId}` : ""}
+              {ownDelivery
+                ? `Delivery · ${order.deliveryZone ?? "Own rider"}`
+                : `${ORDER_SOURCE_LABEL[order.source]} delivery`}
+              {!ownDelivery && order.externalId ? ` · ${order.externalId}` : ""}
+              {ownDelivery && (order.deliveryFeeKobo ?? 0) > 0
+                ? ` · fee ${formatNaira(order.deliveryFeeKobo ?? 0)}`
+                : ""}
             </span>
           </p>
           {order.customerPhone && <p className="pl-[18px]">{order.customerPhone}</p>}
           {order.deliveryAddress && (
             <p className="pl-[18px]">{order.deliveryAddress}</p>
+          )}
+          {ownDelivery && (
+            <p className="pl-[18px]">
+              Rider:{" "}
+              <span className={order.riderName ? "text-royal-cream" : "text-amber-300"}>
+                {order.riderName ?? "Unassigned"}
+              </span>
+            </p>
           )}
         </div>
       )}
@@ -596,6 +699,34 @@ function TicketCard({
         </span>
       </p>
 
+      {/* Dispatch — managers hand own-delivery tickets to a rider */}
+      {ownDelivery && canManage && active && order.status !== "delivered" && (
+        <div className="mt-3 flex items-center gap-2">
+          <label
+            htmlFor={`rider-${order.id}`}
+            className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.15em] text-royal-dim"
+          >
+            Rider
+          </label>
+          <select
+            id={`rider-${order.id}`}
+            value={order.riderId ?? ""}
+            disabled={pending}
+            onChange={(e) =>
+              onAssignRider(e.target.value === "" ? null : Number(e.target.value))
+            }
+            className="min-w-0 flex-1 border border-royal-line bg-royal-surface px-2 py-1.5 text-xs text-royal-cream focus:border-royal-accent focus:outline-none disabled:opacity-40"
+          >
+            <option value="">Unassigned</option>
+            {riders.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Actions */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {next && canManage && (
@@ -606,6 +737,16 @@ function TicketCard({
             className="flex-1 rounded-full border border-royal-accent bg-royal-accent px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-bg transition-colors hover:bg-royal-accent/85 disabled:opacity-40"
           >
             {next.action}
+          </button>
+        )}
+        {riderStep && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => onRiderAdvance(riderStep)}
+            className="flex-1 rounded-full border border-royal-accent bg-royal-accent px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-bg transition-colors hover:bg-royal-accent/85 disabled:opacity-40"
+          >
+            {riderStep === "delivering" ? "Hand to rider" : "Mark delivered"}
           </button>
         )}
         {active && !paid && order.source !== "glovo" && order.source !== "chowdeck" && canPay && (

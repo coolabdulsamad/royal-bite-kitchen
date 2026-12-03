@@ -2,13 +2,16 @@ import { useState, type FormEvent } from "react";
 import { NavLink } from "react-router";
 import {
   ArrowRight,
+  Bike,
   CreditCard,
   Globe,
   Landmark,
   Loader2,
   MessageCircle,
+  Plus,
   ScrollText,
   ShieldCheck,
+  Trash2,
   UserCog,
 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
@@ -369,6 +372,177 @@ function OrderingSection() {
         >
           {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           Save ordering settings
+        </button>
+      )}
+    </form>
+  );
+}
+
+/**
+ * Delivery zones (Phase 6) — named areas with their own rider fee. Zones
+ * are saved separately from the main ordering toggles because the list is
+ * add/remove rather than fixed fields. The server assigns ids and dedupes
+ * names; fees are sent in naira and stored in kobo.
+ */
+function DeliveryZonesSection() {
+  const perms = usePerms();
+  const canManage = perms.has("ordering", "manage");
+  const utils = trpc.useUtils();
+  const query = trpc.ordering.settings.useQuery();
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  type ZoneRow = { id?: number; name: string; feeNaira: string; active: boolean };
+  const [rows, setRows] = useState<ZoneRow[] | null>(null);
+
+  const data = query.data;
+  const save = trpc.ordering.updateZones.useMutation({
+    onSuccess: (updated) => {
+      utils.ordering.settings.setData(undefined, updated);
+      setNotice({ kind: "ok", text: "Delivery zones saved — checkout and the WhatsApp bot use the new fees immediately." });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  if (!data) return null;
+
+  const vRows: ZoneRow[] =
+    rows ??
+    data.zones.map((z) => ({
+      id: z.id,
+      name: z.name,
+      feeNaira: z.feeKobo > 0 ? String(z.feeKobo / 100) : "",
+      active: z.active,
+    }));
+
+  function patchRow(index: number, patch: Partial<ZoneRow>) {
+    setRows(vRows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    save.mutate({
+      zones: vRows
+        .filter((r) => r.name.trim().length >= 2)
+        .map((r) => ({
+          id: r.id,
+          name: r.name.trim(),
+          feeNaira: Number(r.feeNaira) || 0,
+          active: r.active,
+        })),
+    });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-12 border border-royal-line p-6"
+      data-testid="delivery-zones-section"
+    >
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <Bike className="h-3.5 w-3.5" /> Delivery zones &amp; rider fees
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Named areas your own riders cover, each with its delivery fee. Customers
+        pick a zone at checkout; anywhere outside the zones uses the default
+        delivery fee above. Disabled zones stay on old orders but disappear
+        from checkout.{" "}
+        {!canManage && (
+          <span className="text-amber-300">You have view-only access — an admin can change these.</span>
+        )}
+      </p>
+
+      <div className="mt-6 space-y-3">
+        {vRows.map((zone, i) => (
+          <div
+            key={zone.id ?? `new-${i}`}
+            className="grid grid-cols-[1fr_auto] items-end gap-3 border border-royal-line/60 p-4 sm:grid-cols-[1fr_160px_auto_auto] sm:gap-4"
+          >
+            <label className="block min-w-0">
+              <span className={labelCls}>Zone name</span>
+              <input
+                data-testid={`zone-name-${i}`}
+                className={inputCls}
+                value={zone.name}
+                disabled={!canManage}
+                onChange={(e) => patchRow(i, { name: e.target.value })}
+                placeholder="e.g. Wuse 2"
+              />
+            </label>
+            <label className="block">
+              <span className={labelCls}>Fee (₦)</span>
+              <input
+                data-testid={`zone-fee-${i}`}
+                className={inputCls}
+                value={zone.feeNaira}
+                disabled={!canManage}
+                onChange={(e) =>
+                  patchRow(i, { feeNaira: e.target.value.replace(/[^0-9.]/g, "") })
+                }
+                placeholder="0"
+                inputMode="decimal"
+              />
+            </label>
+            <label className="flex items-center gap-2 pb-2 text-xs text-royal-dim">
+              <input
+                data-testid={`zone-active-${i}`}
+                type="checkbox"
+                className="h-4 w-4 accent-[#9333EA]"
+                checked={zone.active}
+                disabled={!canManage}
+                onChange={(e) => patchRow(i, { active: e.target.checked })}
+              />
+              Active
+            </label>
+            {canManage && (
+              <button
+                type="button"
+                data-testid={`zone-remove-${i}`}
+                onClick={() => setRows(vRows.filter((_, j) => j !== i))}
+                title="Remove zone"
+                className="flex h-9 w-9 items-center justify-center border border-royal-line text-royal-dim transition-colors hover:border-rose-400 hover:text-rose-400"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        ))}
+        {vRows.length === 0 && (
+          <p className="border border-dashed border-royal-line/60 p-4 text-sm text-royal-dim">
+            No zones yet — every delivery uses the default fee above.
+          </p>
+        )}
+      </div>
+
+      {canManage && vRows.length < 20 && (
+        <button
+          type="button"
+          data-testid="zone-add"
+          onClick={() => setRows([...vRows, { name: "", feeNaira: "", active: true }])}
+          className="mt-4 flex items-center gap-2 border border-royal-line px-4 py-2 text-xs font-semibold uppercase tracking-[0.15em] text-royal-dim transition-colors hover:border-royal-accent hover:text-royal-accent"
+        >
+          <Plus className="h-4 w-4" strokeWidth={1.75} />
+          Add zone
+        </button>
+      )}
+
+      {notice && (
+        <p
+          data-testid="zones-notice"
+          className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+        >
+          {notice.text}
+        </p>
+      )}
+      {canManage && (
+        <button
+          data-testid="zones-save"
+          type="submit"
+          disabled={save.isPending}
+          className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+        >
+          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+          Save delivery zones
         </button>
       )}
     </form>
@@ -960,6 +1134,9 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
 
       {/* online ordering — ordering domain (view reads, manage edits) */}
       {perms.has("ordering", "view") && <OrderingSection />}
+
+      {/* delivery zones — same ordering domain, list editor */}
+      {perms.has("ordering", "view") && <DeliveryZonesSection />}
 
       {/* online payments (Paystack) — superadmin only */}
       {user?.role === "superadmin" && <PaymentsSection />}

@@ -108,6 +108,12 @@ export function ReceiptPaper({ sale }: { sale: CompletedSaleResult }) {
             <span>-{formatNaira(sale.discountKobo)}</span>
           </div>
         )}
+        {(sale.deliveryFeeKobo ?? 0) > 0 && (
+          <div className="flex justify-between">
+            <span>Delivery fee</span>
+            <span>{formatNaira(sale.deliveryFeeKobo ?? 0)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-[13px] font-bold">
           <span>TOTAL</span>
           <span>{formatNaira(sale.totalKobo)}</span>
