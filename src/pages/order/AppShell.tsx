@@ -6,10 +6,10 @@ import { useCart, cartCount } from "./cart";
 import { useCustomer } from "./customer";
 
 /**
- * Customer app shell — mobile-first frame shared by every shop page:
- * a deep-purple brand bar on top and the fixed bottom tab bar
- * (Home / Orders / Cart / Account). Content pages render inside the
- * cream content area; the shell owns no data of its own.
+ * Customer app shell — responsive frame shared by every shop page.
+ * Phones get the deep-purple brand bar + fixed bottom tab bar;
+ * tablets and desktops get a full-width brand bar with the same
+ * navigation inline and no bottom bar.
  */
 export default function AppShell({
   children,
@@ -30,15 +30,21 @@ export default function AppShell({
     { to: "/order/account", label: "Account", icon: User, testid: "tab-account" },
   ] as const;
 
+  function isActive(to: string) {
+    return to === "/order"
+      ? pathname === "/order" || pathname === "/order/menu"
+      : pathname.startsWith(to);
+  }
+
   return (
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }}>
-      {/* Brand bar */}
+      {/* Brand bar — full width on every device */}
       <header
         className="sticky top-0 z-30"
         style={{ background: APP.night, color: APP.cream }}
         data-testid="shop-brandbar"
       >
-        <div className="mx-auto flex max-w-md items-center justify-between px-5 py-3.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5">
           <Link to="/order" className="flex items-center gap-2.5">
             <span
               className="flex h-9 w-9 items-center justify-center rounded-xl text-lg font-bold"
@@ -53,6 +59,40 @@ export default function AppShell({
               </span>
             </span>
           </Link>
+
+          {/* Desktop / tablet nav — inline in the brand bar */}
+          <nav className="hidden items-center gap-1 md:flex" data-testid="shop-topnav">
+            {tabs.map((t) => {
+              const active = isActive(t.to);
+              const Icon = t.icon;
+              return (
+                <Link
+                  key={t.to}
+                  to={t.to}
+                  className="relative flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold"
+                  style={{
+                    background: active ? "rgba(255,255,255,0.14)" : "transparent",
+                    color: APP.cream,
+                    opacity: active ? 1 : 0.75,
+                  }}
+                  data-testid={`topnav-${t.testid}`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {t.label}
+                  {"badge" in t && t.badge! > 0 ? (
+                    <span
+                      className="ml-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white"
+                      style={{ background: APP.orange }}
+                      data-testid="cart-badge-top"
+                    >
+                      {t.badge}
+                    </span>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </nav>
+
           <Link
             to="/order/account"
             className="flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold"
@@ -64,27 +104,24 @@ export default function AppShell({
           </Link>
         </div>
         {title ? (
-          <div className="mx-auto max-w-md px-5 pb-2 text-xs uppercase tracking-[0.2em] opacity-70">
+          <div className="mx-auto max-w-6xl px-5 pb-2 text-xs uppercase tracking-[0.2em] opacity-70">
             {title}
           </div>
         ) : null}
       </header>
 
-      {/* Page content — padded for the fixed tab bar */}
-      <main className="mx-auto max-w-md pb-28">{children}</main>
+      {/* Page content — padded for the fixed tab bar on phones only */}
+      <main className="mx-auto max-w-6xl pb-28 md:pb-12">{children}</main>
 
-      {/* Bottom tab bar */}
+      {/* Bottom tab bar — phones only; md+ uses the inline nav above */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-30"
+        className="fixed inset-x-0 bottom-0 z-30 md:hidden"
         style={{ background: "#fff", borderTop: `1px solid ${APP.cream}` }}
         data-testid="shop-tabbar"
       >
         <div className="mx-auto grid max-w-md grid-cols-4">
           {tabs.map((t) => {
-            const active =
-              t.to === "/order"
-                ? pathname === "/order" || pathname === "/order/menu"
-                : pathname.startsWith(t.to);
+            const active = isActive(t.to);
             const Icon = t.icon;
             return (
               <Link

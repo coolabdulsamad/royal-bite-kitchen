@@ -54,9 +54,9 @@ export default function DishSheet({
   return (
     <div className="fixed inset-0 z-40" data-testid={`dish-sheet-${item.id}`}>
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 mx-auto max-w-md overflow-hidden rounded-t-3xl bg-white">
+      <div className="absolute inset-x-0 bottom-0 mx-auto max-w-md overflow-hidden rounded-t-3xl bg-white sm:inset-x-auto sm:left-1/2 sm:top-1/2 sm:bottom-auto sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-w-lg sm:rounded-3xl sm:shadow-2xl">
         <div className="relative">
-          <DishImage item={item} className="h-44 w-full" />
+          <DishImage item={item} className="h-44 w-full sm:h-56" />
           <button
             type="button"
             onClick={onClose}

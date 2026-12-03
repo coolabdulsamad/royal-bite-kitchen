@@ -75,7 +75,7 @@ export function DishCard({
       className="overflow-hidden rounded-2xl bg-white text-left shadow-[0_2px_10px_rgba(36,16,51,0.08)]"
       data-testid={testid ?? `dish-${item.id}`}
     >
-      <DishImage item={item} className="h-36 w-full" />
+      <DishImage item={item} className="h-36 w-full sm:h-44" />
       <div className="p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">

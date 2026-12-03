@@ -24,7 +24,7 @@ export default function AccountPage() {
 
   return (
     <AppShell title={customer ? "Account" : "Sign in"}>
-      <div className="px-5 pt-6" data-testid="account-page">
+      <div className="mx-auto max-w-6xl px-5 pt-6 md:px-8" data-testid="account-page">
         {customer ? <AccountDashboard /> : <OtpSignIn />}
       </div>
     </AppShell>
@@ -67,7 +67,7 @@ function OtpSignIn() {
   const codeValid = /^\d{6}$/.test(code.trim());
 
   return (
-    <div data-testid="otp-signin">
+    <div className="mx-auto max-w-md" data-testid="otp-signin">
       <div
         className="rounded-2xl p-5 text-center"
         style={{ background: APP.nightSoft, color: APP.cream }}
@@ -222,7 +222,8 @@ function AccountDashboard() {
   const addresses = addressesQ.data ?? [];
 
   return (
-    <div data-testid="account-dashboard">
+    <div className="lg:grid lg:grid-cols-2 lg:gap-6" data-testid="account-dashboard">
+      <div>
       {/* Profile card */}
       <section
         className="overflow-hidden rounded-2xl bg-white shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
@@ -334,8 +335,19 @@ function AccountDashboard() {
         </p>
       )}
 
+      {/* Shortcut to order history */}
+      <Link
+        to="/order/orders"
+        className="mt-5 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold text-white shadow-lg"
+        style={{ background: APP.purple }}
+        data-testid="account-orders-link"
+      >
+        View my orders
+      </Link>
+      </div>
+
       {/* Saved delivery addresses */}
-      <section className="mt-5" data-testid="account-addresses">
+      <section className="mt-5 lg:mt-0" data-testid="account-addresses">
         <div
           className="overflow-hidden rounded-2xl bg-white shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
         >
@@ -383,16 +395,6 @@ function AccountDashboard() {
           )}
         </div>
       </section>
-
-      {/* Shortcut to order history */}
-      <Link
-        to="/order/orders"
-        className="mt-5 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold text-white shadow-lg"
-        style={{ background: APP.purple }}
-        data-testid="account-orders-link"
-      >
-        View my orders
-      </Link>
     </div>
   );
 }

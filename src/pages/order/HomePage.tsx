@@ -101,7 +101,7 @@ export default function HomePage() {
             background: `linear-gradient(180deg, rgba(36,16,51,0.55) 0%, rgba(36,16,51,0.92) 100%)`,
           }}
         />
-        <div className="relative px-5 pb-7 pt-8">
+        <div className="relative mx-auto max-w-6xl px-5 pb-10 pt-12 md:px-8 md:pb-20 md:pt-24">
           <p
             className="text-[11px] font-semibold uppercase tracking-[0.3em]"
             style={{ color: APP.gold }}
@@ -109,7 +109,7 @@ export default function HomePage() {
             Kitchen · Abuja
           </p>
           <h1
-            className="mt-2 font-display text-4xl leading-[1.05]"
+            className="mt-2 max-w-2xl font-display text-4xl leading-[1.05] md:text-6xl"
             style={{ color: APP.cream }}
           >
             Hungry? Royal Bite
@@ -117,14 +117,14 @@ export default function HomePage() {
             is served hot.
           </h1>
           {deliveryNote && (
-            <p className="mt-3 flex items-center gap-1.5 text-xs" style={{ color: APP.cream }}>
+            <p className="mt-3 flex items-center gap-1.5 text-xs md:text-sm" style={{ color: APP.cream }}>
               <Bike className="h-3.5 w-3.5" style={{ color: APP.orange }} />
               {deliveryNote}
             </p>
           )}
           {/* Search pill */}
           <div
-            className="mt-5 flex items-center gap-2 rounded-full bg-white px-4 py-3 shadow-lg"
+            className="mt-6 flex max-w-xl items-center gap-2 rounded-full bg-white px-4 py-3 shadow-lg md:py-3.5"
             data-testid="home-search"
           >
             <Search className="h-4 w-4 shrink-0" style={{ color: APP.inkSoft }} />
@@ -193,7 +193,7 @@ export default function HomePage() {
               Nothing on the menu matches that — try “rice”, “swallow” or “chicken”.
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {results.map((item) => (
                 <DishCard key={item.id} item={item} onOpen={setOpenItem} />
               ))}
@@ -251,9 +251,9 @@ export default function HomePage() {
                   Popular right now
                 </h2>
               </div>
-              <div className="flex gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+              <div className="flex gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:grid md:grid-cols-3 md:overflow-visible lg:grid-cols-6 xl:grid-cols-6">
                 {popular.map((item) => (
-                  <div key={item.id} className="w-40 shrink-0">
+                  <div key={item.id} className="w-40 shrink-0 md:w-auto">
                     <DishCard item={item} onOpen={setOpenItem} />
                   </div>
                 ))}
@@ -276,7 +276,7 @@ export default function HomePage() {
                   {cat.items.length} dish{cat.items.length === 1 ? "" : "es"}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                 {cat.items.map((item) => {
                   const shopItem = toShopItem(item);
                   return (
@@ -296,28 +296,28 @@ export default function HomePage() {
       {/* Info strip */}
       <section className="px-5 pt-8" data-testid="home-info">
         <div
-          className="rounded-2xl p-4"
+          className="rounded-2xl p-4 md:p-6 lg:grid lg:grid-cols-3 lg:gap-6"
           style={{ background: APP.nightSoft, color: APP.cream }}
         >
           <div className="flex items-start gap-3">
             <Clock className="mt-0.5 h-4 w-4 shrink-0" style={{ color: APP.gold }} />
-            <div className="text-xs leading-relaxed">
+            <div className="text-xs leading-relaxed md:text-sm">
               <p className="font-bold uppercase tracking-[0.15em]">Opening hours</p>
               <p className="mt-1 opacity-80">{data?.hours ?? "Open every day"}</p>
             </div>
           </div>
           {data?.businessAddress && (
-            <div className="mt-3 flex items-start gap-3">
+            <div className="mt-3 flex items-start gap-3 lg:mt-0">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0" style={{ color: APP.gold }} />
-              <p className="text-xs opacity-80">{data.businessAddress}</p>
+              <p className="text-xs opacity-80 md:text-sm">{data.businessAddress}</p>
             </div>
           )}
           {data?.businessPhone && (
-            <div className="mt-3 flex items-start gap-3">
+            <div className="mt-3 flex items-start gap-3 lg:mt-0">
               <Phone className="mt-0.5 h-4 w-4 shrink-0" style={{ color: APP.gold }} />
               <a
                 href={`tel:${data.businessPhone}`}
-                className="text-xs font-semibold underline-offset-2 hover:underline"
+                className="text-xs font-semibold underline-offset-2 hover:underline md:text-sm"
               >
                 {data.businessPhone}
               </a>
@@ -329,7 +329,7 @@ export default function HomePage() {
         <button
           type="button"
           onClick={() => navigate("/order/cart")}
-          className="mx-auto mt-6 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold text-white shadow-lg"
+          className="mx-auto mt-6 flex w-full max-w-md items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold text-white shadow-lg"
           style={{ background: APP.purple }}
           data-testid="home-view-cart"
         >
@@ -341,10 +341,10 @@ export default function HomePage() {
       {/* Loading skeleton */}
       {catalog.isLoading && (
         <div className="px-5 pt-6" data-testid="home-loading">
-          <div className="grid grid-cols-2 gap-3">
-            {Array.from({ length: 6 }).map((_, i) => (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {Array.from({ length: 10 }).map((_, i) => (
               <div key={i} className="overflow-hidden rounded-2xl bg-white">
-                <div className="h-36 w-full animate-pulse bg-neutral-200" />
+                <div className="h-36 w-full animate-pulse bg-neutral-200 sm:h-44" />
                 <div className="space-y-2 p-3">
                   <div className="h-3 w-2/3 animate-pulse rounded bg-neutral-200" />
                   <div className="h-3 w-1/3 animate-pulse rounded bg-neutral-200" />

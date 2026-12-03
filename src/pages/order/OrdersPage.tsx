@@ -185,8 +185,8 @@ export default function OrdersPage() {
 
   return (
     <AppShell title="Orders">
-      <div className="px-5 pt-6" data-testid="orders-page">
-        <h1 className="font-display text-3xl" style={{ color: APP.night }}>
+      <div className="mx-auto max-w-6xl px-5 pt-6 md:px-8" data-testid="orders-page">
+        <h1 className="font-display text-3xl md:text-4xl" style={{ color: APP.night }}>
           Your orders
         </h1>
 
@@ -212,7 +212,7 @@ export default function OrdersPage() {
                 </Link>
               </div>
             )}
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {orders.map((o) => (
                 <OrderCard
                   key={o.orderId}
@@ -238,16 +238,16 @@ function GuestTrack() {
   const canTrack = orderNo.trim().length >= 4;
 
   return (
-    <div className="mt-4" data-testid="orders-guest">
+    <div className="mt-4 lg:grid lg:grid-cols-2 lg:gap-6" data-testid="orders-guest">
       <div
-        className="rounded-2xl p-4"
+        className="rounded-2xl p-4 md:p-6"
         style={{ background: APP.nightSoft, color: APP.cream }}
       >
         <div className="flex items-center gap-3">
           <LogIn className="h-5 w-5" style={{ color: APP.gold }} />
-          <p className="text-sm font-semibold">Sign in for your full order history</p>
+          <p className="text-sm font-semibold md:text-base">Sign in for your full order history</p>
         </div>
-        <p className="mt-2 text-xs opacity-80">
+        <p className="mt-2 text-xs opacity-80 md:text-sm">
           With a quick phone sign-in you get one-tap reorder, saved addresses and
           every order in one place.
         </p>
@@ -262,7 +262,7 @@ function GuestTrack() {
       </div>
 
       <div
-        className="mt-4 rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+        className="mt-4 rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)] md:p-6 lg:mt-0"
         data-testid="orders-track-form"
       >
         <p className="flex items-center gap-2 text-sm font-bold" style={{ color: APP.night }}>

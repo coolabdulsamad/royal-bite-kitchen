@@ -219,7 +219,7 @@ export default function CheckoutPage() {
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="checkout-page">
       {/* Header */}
       <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
-        <div className="mx-auto flex max-w-md items-center gap-3 px-5 py-4">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-4 md:px-8">
           <Link to="/order/cart" aria-label="Back to cart" data-testid="checkout-back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
@@ -227,7 +227,7 @@ export default function CheckoutPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-md px-5 pb-16 pt-5">
+      <main className="mx-auto max-w-6xl px-5 pb-16 pt-5 md:px-8">
         {lines.length === 0 ? (
           <div className="py-16 text-center" data-testid="checkout-empty">
             <p className="font-display text-2xl" style={{ color: APP.night }}>
@@ -242,7 +242,8 @@ export default function CheckoutPage() {
             </Link>
           </div>
         ) : (
-          <>
+          <div className="lg:grid lg:grid-cols-[380px_1fr] lg:gap-8">
+            <div className="lg:sticky lg:top-24 lg:self-start">
             {/* Order lines */}
             <section
               className="rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
@@ -337,7 +338,9 @@ export default function CheckoutPage() {
                 </p>
               )}
             </section>
+            </div>
 
+            <div>
             {/* Fulfillment — pickup at the counter or our own rider */}
             {pickupAvailable && deliveryAvailable && (
               <section className="mt-5" data-testid="fulfillment-picker">
@@ -689,7 +692,8 @@ export default function CheckoutPage() {
                   ? "Pickup only for now — pay online or when you collect."
                   : "Pickup only for now — pay when you collect."}
             </p>
-          </>
+            </div>
+          </div>
         )}
       </main>
     </div>

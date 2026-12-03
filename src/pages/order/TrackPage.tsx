@@ -99,7 +99,7 @@ export default function TrackPage() {
   return (
     <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="track-page">
       <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
-        <div className="mx-auto flex max-w-md items-center gap-3 px-5 py-4">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-4 md:px-8">
           <Link to="/order" aria-label="Back to menu" data-testid="track-back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
@@ -107,13 +107,13 @@ export default function TrackPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-md px-5 pb-16 pt-5">
+      <main className="mx-auto max-w-6xl px-5 pb-16 pt-5 md:px-8">
         {/* Lookup form */}
         <div
-          className="rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+          className="rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)] md:p-6"
           data-testid="track-form"
         >
-          <div className="space-y-3">
+          <div className="space-y-3 sm:grid sm:grid-cols-[1fr_1fr_auto] sm:items-end sm:gap-3 sm:space-y-0">
             <div>
               <label htmlFor="tr-no" className="text-[11px] font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                 Order number
@@ -150,7 +150,7 @@ export default function TrackPage() {
                   setLookup({ orderNo: orderNo.trim(), phone: phone.trim() });
                 }
               }}
-              className="w-full rounded-full py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white"
+              className="w-full rounded-full px-8 py-3 text-xs font-bold uppercase tracking-[0.18em] text-white"
               style={{ background: APP.purple }}
               data-testid="track-submit"
             >
@@ -182,6 +182,8 @@ export default function TrackPage() {
               </p>
             </div>
 
+            <div className="lg:grid lg:grid-cols-2 lg:gap-6">
+              <div>
             {data.status === "cancelled" ? (
               <div className="mt-6 rounded-2xl bg-white p-5 shadow-[0_2px_10px_rgba(36,16,51,0.06)]" data-testid="track-cancelled">
                 <p className="font-display text-xl" style={{ color: APP.orange }}>
@@ -261,11 +263,15 @@ export default function TrackPage() {
                     All done — enjoy your meal!
                   </p>
                 )}
+              </>
+            )}
+              </div>
 
+              <div>
                 {/* Delivery address + fee for own-rider orders */}
-                {isDelivery && (
+                {isDelivery && data.status !== "cancelled" && (
                   <div
-                    className="mt-4 flex items-start gap-3 rounded-2xl bg-white p-4 text-sm shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+                    className="mt-6 flex items-start gap-3 rounded-2xl bg-white p-4 text-sm shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
                     style={{ color: APP.inkSoft }}
                     data-testid="track-delivery-info"
                   >
@@ -283,12 +289,10 @@ export default function TrackPage() {
                     </div>
                   </div>
                 )}
-              </>
-            )}
 
             {/* Items */}
             <div
-              className="mt-5 rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+              className="mt-6 rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
               data-testid="track-items"
             >
               {data.items.map((it, i) => (
@@ -331,6 +335,8 @@ export default function TrackPage() {
                   Paid online ✓
                 </p>
               )}
+            </div>
+              </div>
             </div>
 
             {data.businessPhone && (
