@@ -5,7 +5,9 @@ import { RequireAuth } from "@/components/shell/RequireAuth";
 import { ALL_NAV_ITEMS, homePathFor } from "@/lib/nav";
 import { usePermissionMap } from "@/lib/perms";
 import Login from "@/pages/Login";
-import OrderMenuPage from "@/pages/order/MenuPage";
+import ShopHomePage from "@/pages/order/HomePage";
+import ShopCartPage from "@/pages/order/CartPage";
+import ShopOrdersPage from "@/pages/order/OrdersPage";
 import CheckoutPage from "@/pages/order/CheckoutPage";
 import TrackPage from "@/pages/order/TrackPage";
 import OrderAccountPage from "@/pages/order/AccountPage";
@@ -48,7 +50,9 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/display" element={<DisplayPage />} />
       {/* Public customer shop — no staff login */}
-      <Route path="/order" element={<OrderMenuPage />} />
+      <Route path="/order" element={<ShopHomePage />} />
+      <Route path="/order/cart" element={<ShopCartPage />} />
+      <Route path="/order/orders" element={<ShopOrdersPage />} />
       <Route path="/order/checkout" element={<CheckoutPage />} />
       <Route path="/order/track" element={<TrackPage />} />
       <Route path="/order/account" element={<OrderAccountPage />} />

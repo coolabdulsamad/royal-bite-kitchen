@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, Bike, Check, ChefHat, Home, PackageCheck, ReceiptText, Phone } from "lucide-react";
 import { trpc } from "@/providers/trpc";
-import { NOISE_BG, SHOP, formatShopNaira } from "./shopTheme";
+import { APP, formatShopNaira } from "./shopTheme";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
 
@@ -97,101 +97,104 @@ export default function TrackPage() {
   const done = idx >= steps.length;
 
   return (
-    <div className="min-h-screen bg-[color:var(--shop-cream)] text-[color:var(--shop-ink)]" data-testid="track-page">
-      <header
-        className="px-5 py-6"
-        style={{ background: SHOP.purple, backgroundImage: NOISE_BG, color: SHOP.cream }}
-      >
-        <div className="mx-auto flex max-w-3xl items-center gap-4">
+    <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="track-page">
+      <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
+        <div className="mx-auto flex max-w-md items-center gap-3 px-5 py-4">
           <Link to="/order" aria-label="Back to menu" data-testid="track-back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <h1 className="font-display text-3xl uppercase tracking-tight">Track your order</h1>
+          <h1 className="font-display text-2xl">Track your order</h1>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-5 pb-16 pt-6">
+      <main className="mx-auto max-w-md px-5 pb-16 pt-5">
         {/* Lookup form */}
-        <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto]" data-testid="track-form">
-          <div>
-            <label htmlFor="tr-no" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
-              Order number
-            </label>
-            <input
-              id="tr-no"
-              value={orderNo}
-              onChange={(e) => setOrderNo(e.target.value.toUpperCase())}
-              placeholder="ORD-000123"
-              className="mt-1 w-full bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
-              style={{ borderBottom: `1px solid ${SHOP.line}` }}
-              data-testid="track-order-no"
-            />
+        <div
+          className="rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+          data-testid="track-form"
+        >
+          <div className="space-y-3">
+            <div>
+              <label htmlFor="tr-no" className="text-[11px] font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
+                Order number
+              </label>
+              <input
+                id="tr-no"
+                value={orderNo}
+                onChange={(e) => setOrderNo(e.target.value.toUpperCase())}
+                placeholder="ORD-000123"
+                className="mt-1 w-full rounded-xl px-4 py-3 text-sm outline-none placeholder:opacity-40"
+                style={{ background: APP.cream }}
+                data-testid="track-order-no"
+              />
+            </div>
+            <div>
+              <label htmlFor="tr-phone" className="text-[11px] font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
+                Phone number
+              </label>
+              <input
+                id="tr-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="0803 123 4567"
+                inputMode="tel"
+                className="mt-1 w-full rounded-xl px-4 py-3 text-sm outline-none placeholder:opacity-40"
+                style={{ background: APP.cream }}
+                data-testid="track-phone"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (orderNo.trim() && phone.trim()) {
+                  setLookup({ orderNo: orderNo.trim(), phone: phone.trim() });
+                }
+              }}
+              className="w-full rounded-full py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white"
+              style={{ background: APP.purple }}
+              data-testid="track-submit"
+            >
+              Track
+            </button>
           </div>
-          <div>
-            <label htmlFor="tr-phone" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
-              Phone number
-            </label>
-            <input
-              id="tr-phone"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="0803 123 4567"
-              inputMode="tel"
-              className="mt-1 w-full bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
-              style={{ borderBottom: `1px solid ${SHOP.line}` }}
-              data-testid="track-phone"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (orderNo.trim() && phone.trim()) {
-                setLookup({ orderNo: orderNo.trim(), phone: phone.trim() });
-              }
-            }}
-            className="self-end px-6 py-3 text-xs font-bold uppercase tracking-[0.2em]"
-            style={{ background: SHOP.ink, color: SHOP.cream }}
-            data-testid="track-submit"
-          >
-            Track
-          </button>
         </div>
 
         {query.isError && (
-          <p className="mt-6 px-3 py-2.5 text-sm font-semibold" style={{ background: SHOP.orange, color: SHOP.cream }} data-testid="track-error">
+          <p className="mt-4 rounded-xl px-3 py-2.5 text-sm font-semibold text-white" style={{ background: APP.orange }} data-testid="track-error">
             No order found for that order number and phone — check both and try again.
           </p>
         )}
 
         {query.isLoading && lookup && (
-          <p className="mt-10 text-center text-sm uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+          <p className="mt-10 text-center text-sm" style={{ color: APP.inkSoft }}>
             Finding your order…
           </p>
         )}
 
         {data && (
-          <div className="mt-10" data-testid="track-result">
+          <div className="mt-6" data-testid="track-result">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-display text-4xl uppercase tracking-tight" data-testid="track-order-label">
+              <h2 className="font-display text-3xl" style={{ color: APP.night }} data-testid="track-order-label">
                 {data.orderNo}
               </h2>
-              <p className="text-xs uppercase tracking-[0.2em]" style={{ color: SHOP.inkSoft }}>
+              <p className="text-xs" style={{ color: APP.inkSoft }}>
                 {data.businessName}
               </p>
             </div>
 
             {data.status === "cancelled" ? (
-              <div className="mt-8 px-4 py-5" style={{ border: `1px solid ${SHOP.line}` }} data-testid="track-cancelled">
-                <p className="font-display text-2xl uppercase tracking-tight" style={{ color: SHOP.orange }}>
+              <div className="mt-6 rounded-2xl bg-white p-5 shadow-[0_2px_10px_rgba(36,16,51,0.06)]" data-testid="track-cancelled">
+                <p className="font-display text-xl" style={{ color: APP.orange }}>
                   This order was cancelled
                 </p>
                 {data.cancelReason && (
-                  <p className="mt-1 text-sm" style={{ color: SHOP.inkSoft }}>{data.cancelReason}</p>
+                  <p className="mt-1 text-sm" style={{ color: APP.inkSoft }}>{data.cancelReason}</p>
                 )}
                 {data.businessPhone && (
                   <a
                     href={`tel:${data.businessPhone}`}
                     className="mt-3 inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4"
+                    style={{ color: APP.purple }}
                   >
                     <Phone className="h-4 w-4" /> Call us — {data.businessPhone}
                   </a>
@@ -200,7 +203,7 @@ export default function TrackPage() {
             ) : (
               <>
                 {/* Status timeline */}
-                <ol className="mt-8 space-y-0" data-testid="track-timeline">
+                <ol className="mt-6 space-y-0" data-testid="track-timeline">
                   {steps.map((s, i) => {
                     const reached = idx >= i;
                     const current = idx === i;
@@ -210,37 +213,37 @@ export default function TrackPage() {
                         {i < steps.length - 1 && (
                           <span
                             className="absolute left-[17px] top-9 h-full w-px"
-                            style={{ background: reached && idx > i ? SHOP.purple : `${SHOP.ink}33` }}
+                            style={{ background: reached && idx > i ? APP.purple : `${APP.ink}22` }}
                           />
                         )}
                         <span
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center ${current && !done ? "shop-status-live" : ""}`}
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${current && !done ? "shop-status-live" : ""}`}
                           style={{
-                            border: `1px solid ${SHOP.line}`,
-                            background: reached ? SHOP.purple : "transparent",
-                            color: reached ? SHOP.cream : SHOP.ink,
+                            background: reached ? APP.purple : "#fff",
+                            color: reached ? "#fff" : APP.ink,
+                            boxShadow: "0 2px 8px rgba(36,16,51,0.08)",
                           }}
                         >
                           {idx > i ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
                         </span>
                         <div className="pt-1.5">
-                          <p className={`text-sm font-bold uppercase tracking-[0.15em] ${reached ? "" : "opacity-40"}`}>
+                          <p className={`text-sm font-bold ${reached ? "" : "opacity-40"}`} style={{ color: APP.night }}>
                             {s.label}
                           </p>
                           {current && data.status === "placed" && data.prepNoticeMinutes > 0 && (
-                            <p className="mt-0.5 text-xs" style={{ color: SHOP.inkSoft }}>
+                            <p className="mt-0.5 text-xs" style={{ color: APP.inkSoft }}>
                               Usually ready in about {data.prepNoticeMinutes} minutes.
                             </p>
                           )}
                           {current && data.status === "ready" && !isDelivery && (
-                            <p className="mt-0.5 text-xs font-semibold" style={{ color: SHOP.purpleDeep }}>
+                            <p className="mt-0.5 text-xs font-semibold" style={{ color: APP.purple }}>
                               {data.paid
                                 ? "Come to the counter — it's already paid."
                                 : "Come to the counter — pay when you collect."}
                             </p>
                           )}
                           {current && (data.status === "ready" || data.status === "delivering") && isDelivery && (
-                            <p className="mt-0.5 text-xs font-semibold" style={{ color: SHOP.purpleDeep }}>
+                            <p className="mt-0.5 text-xs font-semibold" style={{ color: APP.purple }}>
                               {data.status === "ready"
                                 ? "The rider is picking it up now."
                                 : data.paid
@@ -254,7 +257,7 @@ export default function TrackPage() {
                   })}
                 </ol>
                 {done && (
-                  <p className="mt-2 font-display text-2xl uppercase tracking-tight" data-testid="track-done">
+                  <p className="mt-2 font-display text-xl" style={{ color: APP.night }} data-testid="track-done">
                     All done — enjoy your meal!
                   </p>
                 )}
@@ -262,13 +265,13 @@ export default function TrackPage() {
                 {/* Delivery address + fee for own-rider orders */}
                 {isDelivery && (
                   <div
-                    className="mt-4 flex flex-wrap items-start gap-3 px-4 py-3 text-sm"
-                    style={{ border: `1px solid ${SHOP.line}`, color: SHOP.inkSoft }}
+                    className="mt-4 flex items-start gap-3 rounded-2xl bg-white p-4 text-sm shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+                    style={{ color: APP.inkSoft }}
                     data-testid="track-delivery-info"
                   >
-                    <Bike className="mt-0.5 h-4 w-4 shrink-0" />
+                    <Bike className="mt-0.5 h-4 w-4 shrink-0" style={{ color: APP.purple }} />
                     <div className="min-w-0">
-                      <p className="font-semibold" style={{ color: SHOP.ink }}>
+                      <p className="font-semibold" style={{ color: APP.night }}>
                         Delivery · {data.deliveryZone ?? "Own rider"}
                         {(data.deliveryFeeKobo ?? 0) > 0
                           ? ` · fee ${formatShopNaira(data.deliveryFeeKobo ?? 0)}`
@@ -284,42 +287,45 @@ export default function TrackPage() {
             )}
 
             {/* Items */}
-            <div className="mt-6" style={{ borderTop: `1px solid ${SHOP.line}` }} data-testid="track-items">
+            <div
+              className="mt-5 rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+              data-testid="track-items"
+            >
               {data.items.map((it, i) => (
                 <div
                   key={i}
-                  className="flex items-start justify-between gap-4 py-3"
-                  style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                  className="flex items-start justify-between gap-4 py-2.5 first:pt-0"
+                  style={{ borderBottom: i < data.items.length - 1 ? `1px solid ${APP.cream}` : "none" }}
                 >
                   <div>
-                    <p className="text-sm font-bold uppercase tracking-wide">
+                    <p className="text-sm font-bold" style={{ color: APP.night }}>
                       {it.quantity}× {it.name}
                     </p>
                     {it.modifiers.length > 0 && (
-                      <p className="mt-0.5 text-xs" style={{ color: SHOP.inkSoft }}>
+                      <p className="mt-0.5 text-xs" style={{ color: APP.inkSoft }}>
                         {it.modifiers.map((m) => m.option).join(", ")}
                       </p>
                     )}
                   </div>
-                  <p className="text-sm font-extrabold">{formatShopNaira(it.lineTotalKobo)}</p>
+                  <p className="text-sm font-bold" style={{ color: APP.purple }}>{formatShopNaira(it.lineTotalKobo)}</p>
                 </div>
               ))}
-              <div className="flex items-center justify-between pt-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t pt-3" style={{ borderColor: APP.cream }}>
+                <p className="min-w-0 max-w-[55%] text-xs font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                   {data.paid
                     ? "Total · paid online"
                     : isDelivery
                       ? "Total · pay when the rider arrives"
                       : "Total · pay at pickup"}
                 </p>
-                <p className="font-display text-3xl" data-testid="track-total">
+                <p className="font-display text-2xl" style={{ color: APP.night }} data-testid="track-total">
                   {formatShopNaira(data.totalKobo)}
                 </p>
               </div>
               {data.paid && (
                 <p
-                  className="mt-3 inline-block px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em]"
-                  style={{ background: SHOP.purple, color: SHOP.cream }}
+                  className="mt-3 inline-block rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.15em] text-white"
+                  style={{ background: APP.purple }}
                   data-testid="track-paid"
                 >
                   Paid online ✓
@@ -328,9 +334,9 @@ export default function TrackPage() {
             </div>
 
             {data.businessPhone && (
-              <p className="mt-6 text-center text-xs" style={{ color: SHOP.inkSoft }}>
+              <p className="mt-6 text-center text-xs" style={{ color: APP.inkSoft }}>
                 Questions?{" "}
-                <a href={`tel:${data.businessPhone}`} className="font-semibold underline underline-offset-4">
+                <a href={`tel:${data.businessPhone}`} className="font-semibold underline underline-offset-4" style={{ color: APP.purple }}>
                   Call {data.businessPhone}
                 </a>
               </p>
@@ -338,8 +344,8 @@ export default function TrackPage() {
           </div>
         )}
 
-        <p className="mt-12 text-center">
-          <Link to="/order" className="text-xs uppercase tracking-[0.25em] underline underline-offset-4" style={{ color: SHOP.inkSoft }}>
+        <p className="mt-10 text-center">
+          <Link to="/order" className="text-xs font-semibold" style={{ color: APP.inkSoft }}>
             Back to the menu
           </Link>
         </p>

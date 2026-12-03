@@ -1,6 +1,17 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeft, Bike, MapPin, Minus, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Banknote,
+  Bike,
+  Check,
+  CreditCard,
+  MapPin,
+  Minus,
+  Plus,
+  Store,
+  Trash2,
+} from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import {
   cartTotalKobo,
@@ -12,7 +23,8 @@ import {
 } from "./cart";
 import { useCustomer } from "./customer";
 import { REORDER_NOTE_KEY } from "./AccountPage";
-import { NOISE_BG, SHOP, formatShopNaira } from "./shopTheme";
+import MapPicker, { type PickedLocation } from "./MapPicker";
+import { APP, formatShopNaira } from "./shopTheme";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
 /** Hand-off to the payment pages: reference + phone for auto-tracking. */
@@ -25,13 +37,12 @@ export const PENDING_PAY_KEY = "rbk_shop_pending_pay";
  * and the phone locked to the account (the server takes the phone from the
  * token either way).
  *
- * v43: when online payments are enabled the customer chooses "Pay at pickup"
- * (order first, pay at the counter) or "Pay now" (Paystack first — the
- * kitchen only sees the order once the money lands).
+ * Payment: "Pay on handover" (order first, pay at pickup / when the rider
+ * arrives) or "Pay now" (Paystack first — the kitchen only sees the order
+ * once the money lands).
  *
- * Phase 6: when own delivery is enabled the customer picks pickup or our own
- * rider, chooses a delivery zone (or "Other areas" at the default fee), and
- * enters an address — signed-in customers can reuse or save addresses.
+ * Delivery: the customer picks a zone (or "Other areas" at the default fee),
+ * pins their exact location on a real map, and can reuse or save addresses.
  */
 export default function CheckoutPage() {
   const [cart, setCart] = useCart();
@@ -44,7 +55,7 @@ export default function CheckoutPage() {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [payMethod, setPayMethod] = useState<"pickup" | "online">("pickup");
-  // Phase 6: pickup at the counter or our own rider brings it to you.
+  // Pickup at the counter or our own rider brings it to you.
   const [fulfillment, setFulfillment] = useState<"pickup" | "delivery">("pickup");
   // null zone = "Other areas" priced at the catalog default fee.
   const [zoneId, setZoneId] = useState<number | null>(null);
@@ -53,6 +64,8 @@ export default function CheckoutPage() {
   const [addressLabel, setAddressLabel] = useState("");
   // Saved address chosen from the account list (null = typing a fresh one).
   const [savedAddressId, setSavedAddressId] = useState<number | null>(null);
+  // Exact pin from the map (informational — goes out with the address text).
+  const [pin, setPin] = useState<PickedLocation | null>(null);
   // One-time note from "order again" when some items could not be re-added.
   const [reorderNote] = useState(() => {
     try {
@@ -75,6 +88,16 @@ export default function CheckoutPage() {
     if (id === null) return;
     const found = savedAddresses.find((a) => a.id === id);
     if (found) setAddress(found.address);
+  }
+
+  function onMapPick(loc: PickedLocation) {
+    setPin(loc);
+    // Reverse-geocoded address becomes the base; the rider note lets the
+    // customer add house number / landmark details on top.
+    if (loc.address) {
+      setAddress(loc.address);
+      setSavedAddressId(null);
+    }
   }
 
   const lines = useMemo(() => cart, [cart]);
@@ -109,7 +132,7 @@ export default function CheckoutPage() {
       } catch {
         /* sessionStorage unavailable — the confirm page falls back fine */
       }
-      if (res.status === "paid" || !res.authorizationUrl && res.mode !== "dev") {
+      if (res.status === "paid" || (!res.authorizationUrl && res.mode !== "dev")) {
         navigate(`/order/pay/confirm?reference=${encodeURIComponent(res.reference)}`);
         return;
       }
@@ -190,28 +213,30 @@ export default function CheckoutPage() {
     }
   }
 
+  const payNow = payMethod === "online" && onlineAvailable;
+
   return (
-    <div className="min-h-screen bg-[color:var(--shop-cream)] text-[color:var(--shop-ink)]" data-testid="checkout-page">
-      <header
-        className="px-5 py-6"
-        style={{ background: SHOP.purple, backgroundImage: NOISE_BG, color: SHOP.cream }}
-      >
-        <div className="mx-auto flex max-w-3xl items-center gap-4">
-          <Link to="/order" aria-label="Back to menu" data-testid="checkout-back">
+    <div className="min-h-screen" style={{ background: APP.cream, color: APP.ink }} data-testid="checkout-page">
+      {/* Header */}
+      <header className="sticky top-0 z-20" style={{ background: APP.night, color: APP.cream }}>
+        <div className="mx-auto flex max-w-md items-center gap-3 px-5 py-4">
+          <Link to="/order/cart" aria-label="Back to cart" data-testid="checkout-back">
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <h1 className="font-display text-3xl uppercase tracking-tight">Your order</h1>
+          <h1 className="font-display text-2xl">Checkout</h1>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-5 pb-16 pt-6">
+      <main className="mx-auto max-w-md px-5 pb-16 pt-5">
         {lines.length === 0 ? (
           <div className="py-16 text-center" data-testid="checkout-empty">
-            <p className="font-display text-3xl uppercase tracking-tight">Your tray is empty</p>
+            <p className="font-display text-2xl" style={{ color: APP.night }}>
+              Your tray is empty
+            </p>
             <Link
               to="/order"
-              className="mt-4 inline-block text-sm font-semibold uppercase tracking-[0.2em] underline underline-offset-4"
-              style={{ color: SHOP.purple }}
+              className="mt-4 inline-block rounded-full px-6 py-3 text-sm font-bold text-white"
+              style={{ background: APP.purple }}
             >
               Browse the menu
             </Link>
@@ -219,187 +244,241 @@ export default function CheckoutPage() {
         ) : (
           <>
             {/* Order lines */}
-            <div style={{ borderTop: `1px solid ${SHOP.line}` }} data-testid="checkout-lines">
+            <section
+              className="rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)]"
+              data-testid="checkout-lines"
+            >
               {lines.map((l) => (
                 <div
                   key={l.key}
-                  className="flex items-start gap-3 py-4"
-                  style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                  className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"
                   data-testid={`checkout-line-${l.itemId}`}
                 >
                   <div className="flex-1">
-                    <p className="text-sm font-bold uppercase tracking-wide">{l.name}</p>
+                    <p className="text-sm font-bold" style={{ color: APP.night }}>{l.name}</p>
                     {l.modifiers.length > 0 && (
-                      <p className="mt-0.5 text-xs" style={{ color: SHOP.inkSoft }}>
+                      <p className="mt-0.5 text-xs" style={{ color: APP.inkSoft }}>
                         {l.modifiers.map((m) => m.option).join(", ")}
                       </p>
                     )}
-                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                    <p className="mt-1 text-[11px]" style={{ color: APP.inkSoft }}>
                       {formatShopNaira(lineUnitKobo(l))} each
                     </p>
                   </div>
-                  <div className="flex items-center" style={{ border: `1px solid ${SHOP.line}` }}>
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      className="px-2.5 py-1.5"
+                      className="flex h-6 w-6 items-center justify-center rounded-full"
+                      style={{ background: APP.cream }}
                       onClick={() => setCart(setLineQty(lines, l.key, l.quantity - 1))}
                       aria-label="Less"
                       data-testid={`line-minus-${l.itemId}`}
                     >
-                      <Minus className="h-3.5 w-3.5" />
+                      <Minus className="h-3 w-3" />
                     </button>
-                    <span className="min-w-7 text-center text-sm font-semibold">{l.quantity}</span>
+                    <span className="w-5 text-center text-sm font-bold">{l.quantity}</span>
                     <button
                       type="button"
-                      className="px-2.5 py-1.5"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-white"
+                      style={{ background: APP.orange }}
                       onClick={() => setCart(setLineQty(lines, l.key, l.quantity + 1))}
                       aria-label="More"
                       data-testid={`line-plus-${l.itemId}`}
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-3 w-3" />
                     </button>
                   </div>
-                  <p className="w-20 pt-1.5 text-right text-sm font-extrabold">
+                  <p className="w-16 pt-0.5 text-right text-sm font-bold" style={{ color: APP.purple }}>
                     {formatShopNaira(lineTotalKobo(l))}
                   </p>
                   <button
                     type="button"
-                    className="pt-1.5"
+                    className="pt-1"
                     onClick={() => setCart(setLineQty(lines, l.key, 0))}
                     aria-label={`Remove ${l.name}`}
                     data-testid={`line-remove-${l.itemId}`}
                   >
-                    <Trash2 className="h-4 w-4" style={{ color: SHOP.inkSoft }} />
+                    <Trash2 className="h-4 w-4" style={{ color: APP.inkSoft }} />
                   </button>
                 </div>
               ))}
-            </div>
 
-            <div className="mt-4 space-y-1">
-              <div className="flex items-center justify-between text-sm">
-                <p style={{ color: SHOP.inkSoft }}>Food subtotal</p>
-                <p className="font-semibold">{formatShopNaira(subtotal)}</p>
-              </div>
-              {fulfillment === "delivery" && (
-                <div className="flex items-center justify-between text-sm" data-testid="delivery-fee-row">
-                  <p style={{ color: SHOP.inkSoft }}>
-                    Delivery · {chosenZone ? chosenZone.name : "Other areas"}
-                  </p>
-                  <p className="font-semibold">{formatShopNaira(deliveryFeeKobo)}</p>
+              {/* Totals */}
+              <div className="mt-3 space-y-1 border-t pt-3" style={{ borderColor: APP.cream }}>
+                <div className="flex items-center justify-between text-sm">
+                  <span style={{ color: APP.inkSoft }}>Food subtotal</span>
+                  <span className="font-semibold">{formatShopNaira(subtotal)}</span>
                 </div>
-              )}
-              <div className="flex items-center justify-between pt-1">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
-                  {payMethod === "online" && onlineAvailable ? "Total · pay now online" : fulfillment === "delivery" ? "Total · pay when the rider arrives" : "Total · pay at pickup"}
-                </p>
-                <p className="font-display text-3xl" data-testid="checkout-total">
-                  {formatShopNaira(total)}
-                </p>
+                {fulfillment === "delivery" && (
+                  <div className="flex items-center justify-between text-sm" data-testid="delivery-fee-row">
+                    <span style={{ color: APP.inkSoft }}>
+                      Delivery · {chosenZone ? chosenZone.name : "Other areas"}
+                    </span>
+                    <span className="font-semibold">{formatShopNaira(deliveryFeeKobo)}</span>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1">
+                  <span className="min-w-0 max-w-[55%] text-xs font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
+                    {payNow
+                      ? "Total · pay now online"
+                      : fulfillment === "delivery"
+                        ? "Total · pay when the rider arrives"
+                        : "Total · pay at pickup"}
+                  </span>
+                  <span className="font-display text-2xl" style={{ color: APP.night }} data-testid="checkout-total">
+                    {formatShopNaira(total)}
+                  </span>
+                </div>
               </div>
-            </div>
-            {belowMin && (
-              <p className="mt-2 text-sm font-semibold" style={{ color: SHOP.orange }} data-testid="min-order-note">
-                Minimum order is {formatShopNaira(minOrder)} — add{" "}
-                {formatShopNaira(minOrder - subtotal)} more.
-              </p>
-            )}
+              {belowMin && (
+                <p className="mt-2 text-sm font-semibold" style={{ color: APP.orange }} data-testid="min-order-note">
+                  Minimum order is {formatShopNaira(minOrder)} — add{" "}
+                  {formatShopNaira(minOrder - subtotal)} more.
+                </p>
+              )}
+            </section>
 
             {/* Fulfillment — pickup at the counter or our own rider */}
             {pickupAvailable && deliveryAvailable && (
-              <div className="mt-8" data-testid="fulfillment-picker">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+              <section className="mt-5" data-testid="fulfillment-picker">
+                <p className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
                   How do you want your order?
                 </p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div className="mt-3 grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setFulfillment("pickup")}
-                    className="px-4 py-4 text-left transition-colors"
+                    className="rounded-2xl p-4 text-left transition-colors"
                     style={{
-                      border: `1px solid ${fulfillment === "pickup" ? SHOP.purple : SHOP.line}`,
-                      background: fulfillment === "pickup" ? `${SHOP.purple}14` : "transparent",
+                      border: `2px solid ${fulfillment === "pickup" ? APP.purple : "transparent"}`,
+                      background: "#fff",
+                      boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
                     }}
                     data-testid="fulfillment-pickup"
                   >
-                    <p className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
-                      <MapPin className="h-4 w-4" /> Pickup
-                    </p>
-                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
-                      You collect at {catalog.data?.businessName ?? "the counter"} — no delivery fee.
+                    <Store className="h-5 w-5" style={{ color: fulfillment === "pickup" ? APP.purple : APP.inkSoft }} />
+                    <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>Pickup</p>
+                    <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
+                      Collect at {catalog.data?.businessName ?? "the counter"} — no fee.
                     </p>
                   </button>
                   <button
                     type="button"
                     onClick={() => setFulfillment("delivery")}
-                    className="px-4 py-4 text-left transition-colors"
+                    className="rounded-2xl p-4 text-left transition-colors"
                     style={{
-                      border: `1px solid ${fulfillment === "delivery" ? SHOP.purple : SHOP.line}`,
-                      background: fulfillment === "delivery" ? `${SHOP.purple}14` : "transparent",
+                      border: `2px solid ${fulfillment === "delivery" ? APP.purple : "transparent"}`,
+                      background: "#fff",
+                      boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
                     }}
                     data-testid="fulfillment-delivery"
                   >
-                    <p className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
-                      <Bike className="h-4 w-4" /> Delivery
-                    </p>
-                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                    <Bike className="h-5 w-5" style={{ color: fulfillment === "delivery" ? APP.purple : APP.inkSoft }} />
+                    <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>Delivery</p>
+                    <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
                       Our own rider brings it to your door.
                     </p>
                   </button>
                 </div>
 
-                {/* Zone picker + address — only when delivering */}
+                {/* Zone picker + map + address — only when delivering */}
                 {fulfillment === "delivery" && (
                   <div className="mt-4 space-y-4" data-testid="delivery-details">
+                    {/* Zones as selectable cards */}
                     <div>
-                      <label htmlFor="co-zone" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                      <p className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
                         Delivery area
-                      </label>
-                      <select
-                        id="co-zone"
-                        value={zoneId === null ? "" : String(zoneId)}
-                        onChange={(e) =>
-                          setZoneId(e.target.value === "" ? null : Number(e.target.value))
-                        }
-                        className="mt-1 w-full bg-transparent py-2.5 text-base outline-none"
-                        style={{ borderBottom: `1px solid ${SHOP.line}` }}
-                        data-testid="checkout-zone"
-                      >
-                        <option value="">
-                          Other areas — {formatShopNaira(deliveryInfo?.defaultFeeKobo ?? 0)}
-                        </option>
-                        {zones.map((z) => (
-                          <option key={z.id} value={z.id}>
-                            {z.name} — {formatShopNaira(z.feeKobo)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {customer && savedAddresses.length > 0 && (
-                      <div>
-                        <label htmlFor="co-saved-address" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
-                          Use a saved address
-                        </label>
-                        <select
-                          id="co-saved-address"
-                          value={savedAddressId === null ? "" : String(savedAddressId)}
-                          onChange={(e) =>
-                            pickSavedAddress(e.target.value === "" ? null : Number(e.target.value))
-                          }
-                          className="mt-1 w-full bg-transparent py-2.5 text-base outline-none"
-                          style={{ borderBottom: `1px solid ${SHOP.line}` }}
-                          data-testid="checkout-saved-address"
+                      </p>
+                      <div className="mt-2 space-y-2" data-testid="checkout-zone">
+                        {zones.map((z) => {
+                          const active = zoneId === z.id;
+                          return (
+                            <button
+                              key={z.id}
+                              type="button"
+                              onClick={() => setZoneId(active ? null : z.id)}
+                              className="flex w-full items-center justify-between rounded-xl px-4 py-3 text-left"
+                              style={{
+                                border: `2px solid ${active ? APP.purple : "transparent"}`,
+                                background: "#fff",
+                                boxShadow: "0 2px 10px rgba(36,16,51,0.05)",
+                              }}
+                              data-testid={`zone-${z.id}`}
+                            >
+                              <span className="flex items-center gap-2 text-sm font-semibold" style={{ color: APP.night }}>
+                                {active && <Check className="h-4 w-4" style={{ color: APP.purple }} />}
+                                {z.name}
+                              </span>
+                              <span className="text-sm font-bold" style={{ color: APP.purple }}>
+                                {formatShopNaira(z.feeKobo)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => setZoneId(null)}
+                          className="flex w-full items-center justify-between rounded-xl px-4 py-3 text-left"
+                          style={{
+                            border: `2px solid ${zoneId === null ? APP.purple : "transparent"}`,
+                            background: "#fff",
+                            boxShadow: "0 2px 10px rgba(36,16,51,0.05)",
+                          }}
+                          data-testid="zone-other"
                         >
-                          <option value="">Type a new address…</option>
-                          {savedAddresses.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.label} — {a.address}
-                            </option>
-                          ))}
-                        </select>
+                          <span className="flex items-center gap-2 text-sm font-semibold" style={{ color: APP.night }}>
+                            {zoneId === null && <Check className="h-4 w-4" style={{ color: APP.purple }} />}
+                            Other areas
+                          </span>
+                          <span className="text-sm font-bold" style={{ color: APP.purple }}>
+                            {formatShopNaira(deliveryInfo?.defaultFeeKobo ?? 0)}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Real map — pin the exact location */}
+                    <div>
+                      <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
+                        Pin your exact location
+                      </p>
+                      <MapPicker onPick={onMapPick} />
+                    </div>
+
+                    {/* Saved addresses as chips */}
+                    {customer && savedAddresses.length > 0 && (
+                      <div data-testid="checkout-saved-address">
+                        <p className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
+                          Saved addresses
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {savedAddresses.map((a) => {
+                            const active = savedAddressId === a.id;
+                            return (
+                              <button
+                                key={a.id}
+                                type="button"
+                                onClick={() => pickSavedAddress(active ? null : a.id)}
+                                className="flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold"
+                                style={{
+                                  background: active ? APP.purple : "#fff",
+                                  color: active ? "#fff" : APP.ink,
+                                  border: `1px solid ${active ? APP.purple : APP.cream}`,
+                                }}
+                                data-testid={`saved-address-${a.id}`}
+                              >
+                                <MapPin className="h-3 w-3" />
+                                {a.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
+
+                    {/* Address text */}
                     <div>
-                      <label htmlFor="co-address" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                      <label htmlFor="co-address" className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
                         Delivery address
                       </label>
                       <textarea
@@ -413,19 +492,26 @@ export default function CheckoutPage() {
                         rows={2}
                         maxLength={255}
                         placeholder="House number, street, landmark — the rider needs enough detail to find you"
-                        className="mt-1 w-full resize-none bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
-                        style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                        className="mt-2 w-full resize-none rounded-xl bg-white px-4 py-3 text-sm outline-none placeholder:opacity-40"
+                        style={{ border: `1px solid ${APP.cream}`, boxShadow: "0 2px 10px rgba(36,16,51,0.05)" }}
                         data-testid="checkout-address"
                       />
                       {!addressValid && (
-                        <p className="mt-1 text-[11px] font-semibold" style={{ color: SHOP.orange }}>
+                        <p className="mt-1 text-[11px] font-semibold" style={{ color: APP.orange }}>
                           Please give a fuller address so the rider can find you.
                         </p>
                       )}
+                      {pin && (
+                        <p className="mt-1 text-[11px]" style={{ color: APP.inkSoft }} data-testid="pin-note">
+                          Pin set at {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)} — the rider gets this exact spot.
+                        </p>
+                      )}
                     </div>
+
+                    {/* Save-address toggle */}
                     {customer && savedAddressId === null && address.trim().length >= 10 && (
                       <div className="flex flex-wrap items-center gap-3" data-testid="save-address-row">
-                        <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                        <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                           <input
                             type="checkbox"
                             checked={saveAddress}
@@ -441,8 +527,8 @@ export default function CheckoutPage() {
                             onChange={(e) => setAddressLabel(e.target.value)}
                             maxLength={40}
                             placeholder="Label, e.g. Home or Office"
-                            className="min-w-40 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:opacity-40"
-                            style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                            className="min-w-40 flex-1 rounded-lg bg-white px-3 py-2 text-sm outline-none placeholder:opacity-40"
+                            style={{ border: `1px solid ${APP.cream}` }}
                             data-testid="checkout-address-label"
                           />
                         )}
@@ -450,72 +536,76 @@ export default function CheckoutPage() {
                     )}
                   </div>
                 )}
-              </div>
+              </section>
             )}
 
             {/* Payment method — only when online payments are switched on */}
             {onlineAvailable && (
-              <div className="mt-8" data-testid="payment-method">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+              <section className="mt-6" data-testid="payment-method">
+                <p className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
                   How do you want to pay?
                 </p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div className="mt-3 grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setPayMethod("pickup")}
-                    className="px-4 py-4 text-left transition-colors"
+                    className="rounded-2xl p-4 text-left transition-colors"
                     style={{
-                      border: `1px solid ${payMethod === "pickup" ? SHOP.purple : SHOP.line}`,
-                      background: payMethod === "pickup" ? `${SHOP.purple}14` : "transparent",
+                      border: `2px solid ${payMethod === "pickup" ? APP.purple : "transparent"}`,
+                      background: "#fff",
+                      boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
                     }}
                     data-testid="pay-method-pickup"
                   >
-                    <p className="text-sm font-bold uppercase tracking-wide">
+                    <Banknote className="h-5 w-5" style={{ color: payMethod === "pickup" ? APP.purple : APP.inkSoft }} />
+                    <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>
                       {fulfillment === "delivery" ? "Pay on delivery" : "Pay at pickup"}
                     </p>
-                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
+                    <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
                       {fulfillment === "delivery"
-                        ? "Order now, pay cash or transfer when the rider arrives."
-                        : "Order now, pay cash or transfer when you collect."}
+                        ? "Cash or transfer when the rider arrives."
+                        : "Cash or transfer when you collect."}
                     </p>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPayMethod("online")}
-                    className="px-4 py-4 text-left transition-colors"
+                    className="rounded-2xl p-4 text-left transition-colors"
                     style={{
-                      border: `1px solid ${payMethod === "online" ? SHOP.purple : SHOP.line}`,
-                      background: payMethod === "online" ? `${SHOP.purple}14` : "transparent",
+                      border: `2px solid ${payMethod === "online" ? APP.purple : "transparent"}`,
+                      background: "#fff",
+                      boxShadow: "0 2px 10px rgba(36,16,51,0.06)",
                     }}
                     data-testid="pay-method-online"
                   >
-                    <p className="text-sm font-bold uppercase tracking-wide">Pay now</p>
-                    <p className="mt-1 text-xs" style={{ color: SHOP.inkSoft }}>
-                      Card, bank transfer or USSD — your order goes straight to the kitchen, already paid.
+                    <CreditCard className="h-5 w-5" style={{ color: payMethod === "online" ? APP.purple : APP.inkSoft }} />
+                    <p className="mt-2 text-sm font-bold" style={{ color: APP.night }}>Pay now</p>
+                    <p className="mt-1 text-[11px] leading-snug" style={{ color: APP.inkSoft }}>
+                      Card, transfer or USSD — goes straight to the kitchen, paid.
                     </p>
                   </button>
                 </div>
-              </div>
+              </section>
             )}
 
             {/* Details */}
-            <div className="mt-8">
-              <p className="text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: SHOP.inkSoft }}>
+            <section className="mt-6">
+              <p className="text-xs font-bold uppercase tracking-[0.18em]" style={{ color: APP.inkSoft }}>
                 Your details
               </p>
               {reorderNote && (
-                <p className="mt-3 px-3 py-2.5 text-xs font-semibold" style={{ background: SHOP.orange, color: SHOP.cream }} data-testid="reorder-note">
+                <p className="mt-3 rounded-xl px-3 py-2.5 text-xs font-semibold text-white" style={{ background: APP.orange }} data-testid="reorder-note">
                   {reorderNote}
                 </p>
               )}
               {customer && (
-                <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.15em]" style={{ color: SHOP.purple }} data-testid="checkout-signed-in">
+                <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.15em]" style={{ color: APP.purple }} data-testid="checkout-signed-in">
                   Signed in as {customer.name} — this order goes to your account
                 </p>
               )}
-              <div className="mt-3 space-y-4">
+              <div className="mt-3 space-y-3">
                 <div>
-                  <label htmlFor="co-name" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                  <label htmlFor="co-name" className="text-[11px] uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                     Name
                   </label>
                   <input
@@ -523,13 +613,13 @@ export default function CheckoutPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Who do we call when it's ready?"
-                    className="mt-1 w-full bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
-                    style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                    className="mt-1 w-full rounded-xl bg-white px-4 py-3 text-sm outline-none placeholder:opacity-40"
+                    style={{ border: `1px solid ${APP.cream}`, boxShadow: "0 2px 10px rgba(36,16,51,0.05)" }}
                     data-testid="checkout-name"
                   />
                 </div>
                 <div>
-                  <label htmlFor="co-phone" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                  <label htmlFor="co-phone" className="text-[11px] uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                     Phone number
                   </label>
                   <input
@@ -539,18 +629,18 @@ export default function CheckoutPage() {
                     placeholder="0803 123 4567"
                     inputMode="tel"
                     readOnly={Boolean(customer)}
-                    className="mt-1 w-full bg-transparent py-2.5 text-base outline-none placeholder:opacity-40 read-only:opacity-50"
-                    style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                    className="mt-1 w-full rounded-xl bg-white px-4 py-3 text-sm outline-none placeholder:opacity-40 read-only:opacity-50"
+                    style={{ border: `1px solid ${APP.cream}`, boxShadow: "0 2px 10px rgba(36,16,51,0.05)" }}
                     data-testid="checkout-phone"
                   />
-                  <p className="mt-1 text-[11px]" style={{ color: SHOP.inkSoft }}>
+                  <p className="mt-1 text-[11px]" style={{ color: APP.inkSoft }}>
                     {customer
                       ? "This is your account number — sign out to order with a different one."
                       : "You'll use this number to track your order."}
                   </p>
                 </div>
                 <div>
-                  <label htmlFor="co-notes" className="text-xs uppercase tracking-[0.15em]" style={{ color: SHOP.inkSoft }}>
+                  <label htmlFor="co-notes" className="text-[11px] uppercase tracking-[0.15em]" style={{ color: APP.inkSoft }}>
                     Notes for the kitchen (optional)
                   </label>
                   <textarea
@@ -560,16 +650,16 @@ export default function CheckoutPage() {
                     rows={2}
                     maxLength={500}
                     placeholder="Less pepper, no onions…"
-                    className="mt-1 w-full resize-none bg-transparent py-2.5 text-base outline-none placeholder:opacity-40"
-                    style={{ borderBottom: `1px solid ${SHOP.line}` }}
+                    className="mt-1 w-full resize-none rounded-xl bg-white px-4 py-3 text-sm outline-none placeholder:opacity-40"
+                    style={{ border: `1px solid ${APP.cream}`, boxShadow: "0 2px 10px rgba(36,16,51,0.05)" }}
                     data-testid="checkout-notes"
                   />
                 </div>
               </div>
-            </div>
+            </section>
 
             {error && (
-              <p className="mt-5 px-3 py-2.5 text-sm font-semibold" style={{ background: SHOP.orange, color: SHOP.cream }} data-testid="checkout-error">
+              <p className="mt-5 rounded-xl px-3 py-2.5 text-sm font-semibold text-white" style={{ background: APP.orange }} data-testid="checkout-error">
                 {error}
               </p>
             )}
@@ -578,19 +668,19 @@ export default function CheckoutPage() {
               type="button"
               onClick={submit}
               disabled={!canPlace}
-              className="mt-8 w-full py-4 text-sm font-bold uppercase tracking-[0.25em] transition-opacity disabled:opacity-40"
-              style={{ background: SHOP.purple, backgroundImage: NOISE_BG, color: SHOP.cream }}
+              className="mt-7 w-full rounded-full py-4 text-sm font-bold uppercase tracking-[0.18em] text-white shadow-lg transition-opacity disabled:opacity-40"
+              style={{ background: APP.orange }}
               data-testid="place-order"
             >
               {pending
-                ? payMethod === "online" && onlineAvailable
+                ? payNow
                   ? "Starting payment…"
                   : "Placing your order…"
-                : payMethod === "online" && onlineAvailable
+                : payNow
                   ? `Pay now · ${formatShopNaira(total)}`
                   : `Place order · ${formatShopNaira(total)}`}
             </button>
-            <p className="mt-3 text-center text-[11px]" style={{ color: SHOP.inkSoft }}>
+            <p className="mt-3 text-center text-[11px]" style={{ color: APP.inkSoft }}>
               {deliveryAvailable
                 ? onlineAvailable
                   ? "Pickup or our own-rider delivery — pay online or on handover."
