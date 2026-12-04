@@ -89,7 +89,7 @@ export default function AddressesPage() {
   }
 
   return (
-    <AppShell title="Saved addresses">
+    <AppShell title="Saved addresses" backTo="/order/account" backLabel="Account">
       <div className="mx-auto max-w-[1440px] px-5 pt-6 md:px-8" data-testid="addresses-page">
         {/* Page header — night band like the benchmark */}
         <div

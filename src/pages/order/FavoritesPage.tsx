@@ -49,7 +49,7 @@ export default function FavoritesPage() {
   }, [catalog.data, favIds]);
 
   return (
-    <AppShell title="Favorites">
+    <AppShell title="Favorites" backTo="/order/account" backLabel="Account">
       <div className="mx-auto max-w-[1440px] px-5 pt-6 md:px-8" data-testid="favorites-page">
         <div
           className="flex items-center gap-3 rounded-2xl px-5 py-4"

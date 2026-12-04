@@ -49,7 +49,7 @@ export default function HelpPage() {
   const hours = catalog.data?.hours ?? "";
 
   return (
-    <AppShell title="Help & support">
+    <AppShell title="Help & support" backTo="/order/account" backLabel="Account">
       <div className="mx-auto max-w-3xl px-5 pt-6 md:px-8" data-testid="help-page">
         <div
           className="flex items-center gap-3 rounded-2xl px-5 py-4"

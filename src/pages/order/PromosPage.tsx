@@ -41,7 +41,7 @@ export default function PromosPage() {
   }
 
   return (
-    <AppShell title="Promos & referrals">
+    <AppShell title="Promos & referrals" backTo="/order/account" backLabel="Account">
       <div className="mx-auto max-w-3xl px-5 pt-6 md:px-8" data-testid="promos-page">
         <div
           className="flex items-center gap-3 rounded-2xl px-5 py-4"

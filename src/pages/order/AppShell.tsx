@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { ClipboardList, Home, ShoppingBag, User } from "lucide-react";
+import { ArrowLeft, ClipboardList, Home, ShoppingBag, User } from "lucide-react";
 import { APP } from "./shopTheme";
 import { useCart, cartCount } from "./cart";
 import { useCustomer } from "./customer";
@@ -15,9 +15,14 @@ import NotificationBell from "./NotificationBell";
 export default function AppShell({
   children,
   title,
+  backTo,
+  backLabel = "Back",
 }: {
   children: ReactNode;
   title?: string;
+  /** When set, renders a back pill above the page content (sub-pages). */
+  backTo?: string;
+  backLabel?: string;
 }) {
   const { pathname } = useLocation();
   const [cart] = useCart();
@@ -115,7 +120,22 @@ export default function AppShell({
       </header>
 
       {/* Page content — full width; pages constrain their own reading width */}
-      <main className="w-full pb-28 md:pb-12">{children}</main>
+      <main className="w-full pb-28 md:pb-12">
+        {backTo ? (
+          <div className="px-5 pt-4 md:px-8" data-testid="back-row">
+            <Link
+              to={backTo}
+              className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white"
+              style={{ background: APP.night }}
+              data-testid="back-button"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {backLabel}
+            </Link>
+          </div>
+        ) : null}
+        {children}
+      </main>
 
       {/* Bottom tab bar — phones only; md+ uses the inline nav above */}
       <nav

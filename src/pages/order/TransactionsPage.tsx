@@ -38,7 +38,7 @@ export default function TransactionsPage() {
     .reduce((n, o) => n + o.totalKobo, 0);
 
   return (
-    <AppShell title="Transactions">
+    <AppShell title="Transactions" backTo="/order/account" backLabel="Account">
       <div className="mx-auto max-w-3xl px-5 pt-6 md:px-8" data-testid="transactions-page">
         <div
           className="flex items-center justify-between gap-3 rounded-2xl px-5 py-4"
