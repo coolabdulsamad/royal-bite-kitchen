@@ -52,12 +52,12 @@ export default function AppShell({
       >
         <div className="flex w-full items-center justify-between px-5 py-3.5 md:px-8">
           <Link to="/order" className="flex items-center gap-2.5">
-            <span
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-lg font-bold"
-              style={{ background: APP.orange, color: "#fff" }}
-            >
-              R
-            </span>
+            <img
+              src="/logo.jpeg"
+              alt="Royal Bite Kitchen"
+              className="h-10 w-10 rounded-full object-cover ring-2 ring-white/25"
+              data-testid="brandbar-logo"
+            />
             <span className="leading-tight">
               <span className="block font-display text-lg tracking-wide">ROYAL BITE</span>
               <span className="block text-[10px] uppercase tracking-[0.28em] opacity-70">

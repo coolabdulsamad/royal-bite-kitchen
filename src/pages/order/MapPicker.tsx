@@ -10,7 +10,7 @@ export interface PickedLocation {
   address: string;
 }
 
-const ABUJA: [number, number] = [9.0765, 7.3986]; // Wuse 2, Abuja
+const ABUJA: [number, number] = [9.0765, 7.3986]; // Kuchiika, Abuja
 
 /** Reverse-geocode via Nominatim; failures are non-fatal. */
 async function reverseGeocode(lat: number, lng: number): Promise<string> {
@@ -65,7 +65,7 @@ export default function MapPicker({
   onPick,
   height = 260,
   testid = "map-picker",
-  /** Editing an existing address: start the pin there instead of Wuse 2. */
+  /** Editing an existing address: start the pin there instead of Kuchiika. */
   initial,
 }: {
   onPick: (loc: PickedLocation) => void;

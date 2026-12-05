@@ -470,7 +470,7 @@ function DeliveryZonesSection() {
                 value={zone.name}
                 disabled={!canManage}
                 onChange={(e) => patchRow(i, { name: e.target.value })}
-                placeholder="e.g. Wuse 2"
+                placeholder="e.g. Kuchiika"
               />
             </label>
             <label className="block">
