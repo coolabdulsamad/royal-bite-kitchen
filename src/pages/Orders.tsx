@@ -516,10 +516,10 @@ function TicketCard({
         ? "border-amber-400/50 text-amber-300"
         : "border-royal-line text-royal-dim";
   const next = nextOrderStep(order.status, order.fulfillment);
-  /** Own delivery = web/WhatsApp orders our riders carry (never partner fleets). */
+  /** Own delivery = web/WhatsApp/Instagram orders our riders carry (never partner fleets). */
   const ownDelivery =
     order.fulfillment === "delivery" &&
-    (order.source === "web" || order.source === "whatsapp");
+    (order.source === "web" || order.source === "whatsapp" || order.source === "instagram");
   /** The signed-in rider is the courier on this ticket. */
   const mineAsRider = isRider && riderId !== null && order.riderId === riderId;
   /** Rider self-service step: ready → delivering → delivered. */
@@ -552,7 +552,9 @@ function TicketCard({
                     ? "border-violet-400/50 text-violet-300"
                     : order.source === "whatsapp"
                       ? "border-green-400/50 text-green-300"
-                      : "border-teal-400/50 text-teal-300"
+                      : order.source === "instagram"
+                        ? "border-pink-400/50 text-pink-300"
+                        : "border-teal-400/50 text-teal-300"
               }`}
             >
               {ORDER_SOURCE_LABEL[order.source]}

@@ -66,6 +66,13 @@ export interface FeedWhatsAppHelp {
   updatedAt: string;
 }
 
+export interface FeedInstagramHelp {
+  sessionId: number;
+  igSid: string;
+  phone: string | null;
+  updatedAt: string;
+}
+
 interface NotificationsValue {
   toasts: OrderToast[];
   dismiss: (id: string) => void;
@@ -118,6 +125,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const knownOrders = useRef<Set<number>>(new Set());
   const knownApprovals = useRef<Set<number>>(new Set());
   const knownHelp = useRef<Set<number>>(new Set());
+  const knownIgHelp = useRef<Set<number>>(new Set());
   // Low stock is a STATE, not an event: the set holds the previous feed's low
   // ids, so an item that recovers and drops low again re-alerts.
   const prevLowStock = useRef<Set<number>>(new Set());
@@ -132,6 +140,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     knownOrders.current = new Set();
     knownApprovals.current = new Set();
     knownHelp.current = new Set();
+    knownIgHelp.current = new Set();
     prevLowStock.current = new Set();
     baselined.current = false;
     setToasts([]);
@@ -180,6 +189,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     () => (feed.data?.whatsappHelp ?? []) as FeedWhatsAppHelp[],
     [feed.data],
   );
+  const instagramHelp: FeedInstagramHelp[] = useMemo(
+    () => (feed.data?.instagramHelp ?? []) as FeedInstagramHelp[],
+    [feed.data],
+  );
 
   // Diff each fresh feed: first load is the silent baseline, afterwards every
   // genuinely new id pops a toast (+ chime for orders, blip for approvals).
@@ -190,6 +203,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       knownOrders.current = new Set(orders.map((o) => o.orderId));
       knownApprovals.current = new Set(approvals.map((a) => a.expenseId));
       knownHelp.current = new Set(whatsappHelp.map((h) => h.sessionId));
+      knownIgHelp.current = new Set(instagramHelp.map((h) => h.sessionId));
       prevLowStock.current = currentLow;
       baselined.current = true;
       // First visit on this device: never show a huge "unread" pile from
@@ -252,6 +266,20 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         kind: "whatsapp",
         title: "WhatsApp customer needs help",
         body: `+${h.phone} asked to talk to staff — call or message them back`,
+        href: "/settings",
+        createdAt: Date.now(),
+      });
+      playApprovalBlip();
+    }
+    // Instagram customers who asked for a person (v54).
+    for (const h of instagramHelp) {
+      if (knownIgHelp.current.has(h.sessionId)) continue;
+      knownIgHelp.current.add(h.sessionId);
+      pushToast({
+        id: `ig-help-${h.sessionId}`,
+        kind: "whatsapp",
+        title: "Instagram customer needs help",
+        body: `An Instagram customer asked to talk to staff${h.phone ? ` — call +${h.phone}` : " — reply in their DMs"}`,
         href: "/settings",
         createdAt: Date.now(),
       });

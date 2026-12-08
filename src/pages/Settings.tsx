@@ -6,6 +6,7 @@ import {
   CreditCard,
   Download,
   Globe,
+  Instagram,
   KeyRound,
   Landmark,
   Loader2,
@@ -213,6 +214,7 @@ function OrderingSection() {
   const [pickup, setPickup] = useState<boolean | null>(null);
   const [delivery, setDelivery] = useState<boolean | null>(null);
   const [whatsapp, setWhatsapp] = useState<boolean | null>(null);
+  const [instagram, setInstagram] = useState<boolean | null>(null);
   const [hours, setHours] = useState<string | null>(null);
   const [minOrder, setMinOrder] = useState<string | null>(null);
   const [deliveryFee, setDeliveryFee] = useState<string | null>(null);
@@ -231,7 +233,7 @@ function OrderingSection() {
     return (
       <div className="mt-12 border border-royal-line p-6" data-testid="ordering-section">
         <p className={`${sectionTitle} flex items-center gap-2`}>
-          <Globe className="h-3.5 w-3.5" /> Online ordering · web &amp; WhatsApp
+          <Globe className="h-3.5 w-3.5" /> Online ordering · web, WhatsApp &amp; Instagram
         </p>
         <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading…
@@ -244,6 +246,7 @@ function OrderingSection() {
   const vPickup = pickup ?? data.pickupEnabled;
   const vDelivery = delivery ?? data.deliveryEnabled;
   const vWhatsapp = whatsapp ?? data.whatsappEnabled;
+  const vInstagram = instagram ?? data.instagramEnabled;
   const vHours = hours ?? data.hours;
   const vMinOrder = minOrder ?? (data.minOrderKobo > 0 ? String(data.minOrderKobo / 100) : "");
   const vDeliveryFee = deliveryFee ?? (data.deliveryFeeKobo > 0 ? String(data.deliveryFeeKobo / 100) : "");
@@ -257,6 +260,7 @@ function OrderingSection() {
       pickupEnabled: vPickup,
       deliveryEnabled: vDelivery,
       whatsappEnabled: vWhatsapp,
+      instagramEnabled: vInstagram,
       hours: vHours,
       minOrderNaira: Number(vMinOrder) || 0,
       deliveryFeeNaira: Number(vDeliveryFee) || 0,
@@ -269,6 +273,7 @@ function OrderingSection() {
     { label: "Pickup orders", hint: "Customers collect at the counter", value: vPickup, set: setPickup, testid: "ordering-pickup" },
     { label: "Delivery orders", hint: "Customers enter an address and pay the delivery fee", value: vDelivery, set: setDelivery, testid: "ordering-delivery" },
     { label: "WhatsApp ordering", hint: "Customers order by chatting with the WhatsApp business number", value: vWhatsapp, set: setWhatsapp, testid: "ordering-whatsapp" },
+    { label: "Instagram ordering", hint: "Customers order by sending DMs to the restaurant's Instagram account", value: vInstagram, set: setInstagram, testid: "ordering-instagram" },
   ];
 
   return (
@@ -278,7 +283,7 @@ function OrderingSection() {
       data-testid="ordering-section"
     >
       <p className={`${sectionTitle} flex items-center gap-2`}>
-        <Globe className="h-3.5 w-3.5" /> Online ordering · web &amp; WhatsApp
+        <Globe className="h-3.5 w-3.5" /> Online ordering · web, WhatsApp &amp; Instagram
       </p>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
         These switches control the customer-facing ordering channels. Turning{" "}
@@ -979,6 +984,287 @@ function WhatsappSection() {
 }
 
 /**
+ * Instagram ordering bot (v54): Meta Messaging credentials + welcome text
+ * (superadmin only), then the conversation log + open "talk to staff" flags
+ * for everyone with ordering:view. In dev mode (no live credentials) the log
+ * IS the outbox — every bot reply is recorded there instead of going to Meta.
+ */
+function InstagramSection() {
+  const utils = trpc.useUtils();
+  const { user } = useAuth();
+  const perms = usePerms();
+  const settingsQ = trpc.ordering.instagramSettings.useQuery(undefined, {
+    enabled: user?.role === "superadmin",
+  });
+  const logQ = trpc.ordering.instagramLog.useQuery({ limit: 60 });
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [pageId, setPageId] = useState<string | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
+  const [verifyToken, setVerifyToken] = useState<string | null>(null);
+  const [welcomeText, setWelcomeText] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+
+  const save = trpc.ordering.updateInstagram.useMutation({
+    onSuccess: (updated) => {
+      utils.ordering.instagramSettings.setData(undefined, updated);
+      setAccessToken("");
+      setAppSecret("");
+      setNotice({
+        kind: "ok",
+        text: updated.live
+          ? "Instagram settings saved — live Meta credentials are active."
+          : "Instagram settings saved — dev mode (replies are recorded in the log below).",
+      });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  const resolve = trpc.ordering.resolveInstagramHelp.useMutation({
+    onSuccess: () => {
+      void utils.ordering.instagramLog.invalidate();
+    },
+  });
+
+  const ig = settingsQ.data;
+  const canManage = perms.has("ordering", "manage");
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!ig) return;
+    setNotice(null);
+    save.mutate({
+      pageId: pageId ?? ig.pageId,
+      username: username ?? ig.username,
+      verifyToken: verifyToken ?? ig.verifyToken,
+      welcomeText: welcomeText ?? ig.welcomeText,
+      accessToken: accessToken.trim() || undefined,
+      appSecret: appSecret.trim() || undefined,
+    });
+  }
+
+  return (
+    <div className="mt-12 border border-royal-line p-6" data-testid="instagram-section">
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <Instagram className="h-3.5 w-3.5" /> Instagram ordering bot
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Customers order by sending DMs to the restaurant's Instagram account —
+        menu, cart and checkout all happen inside the chat, and the kitchen
+        board shows a <span className="text-pink-400">INSTAGRAM</span> badge.
+        Turn the channel on under Online ordering above.{" "}
+        {user?.role === "superadmin" && ig ? (
+          ig.live ? (
+            <span className="text-emerald-400">Live Meta credentials active.</span>
+          ) : (
+            <span className="text-amber-300">
+              Dev mode — no live credentials stored, so bot replies are
+              recorded in the log below instead of being sent to Meta.
+            </span>
+          )
+        ) : null}
+      </p>
+
+      {user?.role === "superadmin" && (
+        ig ? (
+          <form onSubmit={handleSubmit} className="mt-6">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <label className="block">
+                <span className={labelCls}>Instagram username (display)</span>
+                <input
+                  data-testid="ig-username"
+                  className={inputCls}
+                  value={username ?? ig.username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="@royalbitekitchen"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Instagram page / account ID</span>
+                <input
+                  data-testid="ig-page-id"
+                  className={inputCls}
+                  value={pageId ?? ig.pageId}
+                  onChange={(e) => setPageId(e.target.value)}
+                  placeholder="e.g. 17841400000000000"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Webhook verify token</span>
+                <input
+                  data-testid="ig-verify-token"
+                  className={inputCls}
+                  value={verifyToken ?? ig.verifyToken}
+                  onChange={(e) => setVerifyToken(e.target.value)}
+                  placeholder="Any secret phrase — paste the same one into Meta"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="block">
+                <span className={labelCls}>Meta access token</span>
+                <input
+                  data-testid="ig-access-token"
+                  className={inputCls}
+                  type="password"
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                  placeholder={ig.hasAccessToken ? ig.accessTokenMasked : "EAAG…"}
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-xs text-royal-dim/70">
+                  {ig.hasAccessToken
+                    ? `Stored: ${ig.accessTokenMasked} — fill in only to replace it.`
+                    : "Never shown after saving."}
+                </span>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className={labelCls}>Meta app secret (webhook signature)</span>
+                <input
+                  data-testid="ig-app-secret"
+                  className={inputCls}
+                  type="password"
+                  value={appSecret}
+                  onChange={(e) => setAppSecret(e.target.value)}
+                  placeholder={ig.hasAppSecret ? ig.appSecretMasked : "From Meta app settings"}
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-xs text-royal-dim/70">
+                  {ig.hasAppSecret
+                    ? `Stored: ${ig.appSecretMasked} — fill in only to replace it.`
+                    : "Once set, unsigned webhook calls are rejected."}
+                </span>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className={labelCls}>Welcome message</span>
+                <textarea
+                  data-testid="ig-welcome-text"
+                  className={`${inputCls} min-h-20 resize-y`}
+                  value={welcomeText ?? ig.welcomeText}
+                  onChange={(e) => setWelcomeText(e.target.value)}
+                  maxLength={500}
+                />
+              </label>
+            </div>
+            <div
+              className="mt-5 border border-royal-line/60 bg-royal-surface/40 px-4 py-3"
+              data-testid="ig-webhook-hint"
+            >
+              <p className={labelCls}>Webhook URL for the Meta app</p>
+              <p className="mt-1.5 break-all font-mono text-xs text-royal-cream/90">
+                {`${window.location.origin}/api/webhooks/instagram`}
+              </p>
+              <p className="mt-1 text-xs text-royal-dim/80">
+                Paste this into Meta → Webhooks → Instagram, with the verify token above.
+              </p>
+            </div>
+            {notice && (
+              <p
+                data-testid="ig-notice"
+                className={`mt-5 text-sm ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+              >
+                {notice.text}
+              </p>
+            )}
+            <button
+              data-testid="ig-save"
+              type="submit"
+              disabled={save.isPending}
+              className="mt-5 flex items-center gap-2 bg-royal-primary px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-royal-accent disabled:opacity-50"
+            >
+              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save Instagram settings
+            </button>
+          </form>
+        ) : (
+          <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+          </p>
+        )
+      )}
+
+      {/* talk-to-staff flags */}
+      {(logQ.data?.helpRequests.length ?? 0) > 0 && (
+        <div className="mt-8" data-testid="ig-help-list">
+          <p className={sectionTitle}>Customers asking for a person</p>
+          <div className="mt-3 divide-y divide-royal-line/50 border border-royal-line/60">
+            {logQ.data!.helpRequests.map((h) => (
+              <div
+                key={h.sessionId}
+                data-testid={`ig-help-${h.sessionId}`}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-royal-cream">
+                    IG ···{h.igSid.slice(-6)}{h.phone ? ` · +${h.phone}` : ""}
+                  </p>
+                  <p className="text-xs text-royal-dim">
+                    {new Date(h.updatedAt).toLocaleString("en-NG")}
+                  </p>
+                </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    data-testid={`ig-help-resolve-${h.sessionId}`}
+                    onClick={() => resolve.mutate({ sessionId: h.sessionId })}
+                    disabled={resolve.isPending}
+                    className="border border-royal-line px-4 py-2 text-xs font-semibold text-royal-cream transition-colors hover:border-royal-accent disabled:opacity-50"
+                  >
+                    Mark handled
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* conversation log */}
+      <div className="mt-8 flex items-center justify-between">
+        <p className={sectionTitle}>Conversation log</p>
+        <button
+          type="button"
+          data-testid="ig-refresh"
+          onClick={() => void logQ.refetch()}
+          className="text-xs font-semibold text-royal-dim transition-colors hover:text-royal-accent"
+        >
+          Refresh
+        </button>
+      </div>
+      <div className="mt-3 max-h-96 overflow-y-auto border border-royal-line/60" data-testid="ig-log">
+        {!logQ.data ? (
+          <p className="px-4 py-6 text-sm text-royal-dim">Loading…</p>
+        ) : logQ.data.messages.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-royal-dim">
+            No Instagram messages yet — they'll appear here as customers chat with the bot.
+          </p>
+        ) : (
+          <div className="divide-y divide-royal-line/40">
+            {logQ.data.messages.map((m) => (
+              <div key={m.id} data-testid={`ig-msg-${m.id}`} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs font-semibold text-royal-dim">
+                    {m.direction === "in" ? "📩 Customer" : "📤 Bot"} · IG ···{m.igSid.slice(-6)}
+                    {m.kind !== "text" ? ` · ${m.kind}` : ""}
+                  </p>
+                  <p className="text-[10px] text-royal-dim/70">
+                    {new Date(m.createdAt).toLocaleString("en-NG")}
+                  </p>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-royal-cream/90">
+                  {m.body.length > 300 ? `${m.body.slice(0, 300)}…` : m.body}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
  * Scan-to-order QR (v49): encodes the wa.me chat link for the WhatsApp
  * business number. Print it for tables and the counter — customers scan and
  * land straight in the ordering chat. Download renders a fresh 1024px PNG.
@@ -1494,6 +1780,7 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
 
       {/* WhatsApp bot — credentials superadmin-only; log for ordering:view */}
       {perms.has("ordering", "view") && <WhatsappSection />}
+      {perms.has("ordering", "view") && <InstagramSection />}
 
       {/* management shortcuts */}
       <p className={`${sectionTitle} mt-12`}>More to manage</p>
