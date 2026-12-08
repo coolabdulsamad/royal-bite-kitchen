@@ -5,6 +5,7 @@ import { APP } from "./shopTheme";
 import { useCart, cartCount } from "./cart";
 import { useCustomer } from "./customer";
 import NotificationBell from "./NotificationBell";
+import PageGuide from "@/components/PageGuide";
 
 /**
  * Customer app shell — responsive frame shared by every shop page.
@@ -179,6 +180,9 @@ export default function AppShell({
           })}
         </div>
       </nav>
+
+      {/* Floating "explain this page" button */}
+      <PageGuide variant="shop" />
     </div>
   );
 }

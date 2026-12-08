@@ -238,3 +238,25 @@ body {
 .shop-status-live {
   animation: shop-pulse 1.8s ease-out infinite;
 }
+
+/* Native <select> popups: keep options readable on the dark staff theme.
+   Without this, Chrome renders a white OS popup with the app's light text
+   (washed-out, unreadable) — seen in the Money dialogs. */
+select {
+  color-scheme: dark;
+}
+select option {
+  background-color: #1d1030;
+  color: #f1e9dd;
+}
+select option:disabled {
+  color: #7a6f63;
+}
+/* Light contexts (customer shop) opt back out via .select-light */
+.select-light {
+  color-scheme: light;
+}
+.select-light option {
+  background-color: #ffffff;
+  color: #141313;
+}

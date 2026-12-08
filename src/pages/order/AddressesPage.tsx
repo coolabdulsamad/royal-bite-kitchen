@@ -427,7 +427,7 @@ function AddressEditor({
           <select
             value={area}
             onChange={(e) => setArea(e.target.value)}
-            className="mt-2 w-full rounded-xl px-4 py-3 text-sm outline-none"
+            className="select-light mt-2 w-full rounded-xl px-4 py-3 text-sm outline-none"
             style={{ background: APP.cream, color: area ? APP.ink : APP.inkSoft }}
             data-testid="address-area"
           >

@@ -7,6 +7,7 @@ import { PrinterMenu } from "@/components/PrinterMenu";
 import { SyncMenu } from "@/components/SyncMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { ToastStack } from "@/components/notifications/ToastStack";
+import PageGuide from "@/components/PageGuide";
 import { NotificationsProvider } from "@/lib/notifications";
 import { outboxStore } from "@/lib/offline";
 import { ALL_NAV_ITEMS, NAV_GROUPS, navItemAllowed, type NavItem } from "@/lib/nav";
@@ -107,7 +108,7 @@ function SidebarFooter({
     >
       {!collapsed && (
         <p className="text-[10px] tracking-wide text-royal-dim/60">
-          v44 · Royal Bite Kitchen POS
+          v53 · Royal Bite Kitchen POS
         </p>
       )}
       {onToggle && (
@@ -285,6 +286,7 @@ export function AppShell() {
         </main>
       </div>
 
+      <PageGuide variant="staff" />
       <ToastStack />
     </div>
     </NotificationsProvider>
