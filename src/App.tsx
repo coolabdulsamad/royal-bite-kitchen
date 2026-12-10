@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AppShell } from "@/components/shell/AppShell";
 import { RequireAuth } from "@/components/shell/RequireAuth";
-import { ALL_NAV_ITEMS, homePathFor } from "@/lib/nav";
-import { usePermissionMap } from "@/lib/perms";
+import { ALL_NAV_ITEMS } from "@/lib/nav";
 import Login from "@/pages/Login";
 import ShopHomePage from "@/pages/order/HomePage";
 import ShopCartPage from "@/pages/order/CartPage";
@@ -45,11 +44,6 @@ function gated(path: string, page: ReactNode) {
   return <RequireAuth item={item}>{page}</RequireAuth>;
 }
 
-function HomeRedirect() {
-  const map = usePermissionMap();
-  return <Navigate to={homePathFor(map)} replace />;
-}
-
 export default function App() {
   return (
     <Routes>
@@ -70,6 +64,8 @@ export default function App() {
       <Route path="/order/support" element={<HelpPage />} />
       <Route path="/order/pay/confirm" element={<PayConfirmPage />} />
       <Route path="/order/pay/dev" element={<DevPayPage />} />
+      {/* Bare domain lands customers straight in the shop — staff use /login */}
+      <Route path="/" element={<Navigate to="/order" replace />} />
       <Route
         element={
           <RequireAuth>
@@ -77,7 +73,6 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<HomeRedirect />} />
         <Route path="/pos" element={gated("/pos", <PosPage />)} />
         <Route path="/orders" element={gated("/orders", <OrdersPage />)} />
         <Route path="/sales" element={gated("/sales", <SalesPage />)} />
@@ -98,7 +93,7 @@ export default function App() {
         <Route path="/settings" element={gated("/settings", <SettingsPage />)} />
         <Route path="/permissions" element={gated("/permissions", <PermissionsPage />)} />
       </Route>
-      <Route path="*" element={<HomeRedirect />} />
+      <Route path="*" element={<Navigate to="/order" replace />} />
     </Routes>
   );
 }
