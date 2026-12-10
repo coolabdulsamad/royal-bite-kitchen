@@ -219,6 +219,7 @@ function OrderingSection() {
   const [minOrder, setMinOrder] = useState<string | null>(null);
   const [deliveryFee, setDeliveryFee] = useState<string | null>(null);
   const [prepNotice, setPrepNotice] = useState<string | null>(null);
+  const [riderPay, setRiderPay] = useState<string | null>(null);
 
   const data = query.data;
   const save = trpc.ordering.update.useMutation({
@@ -251,6 +252,7 @@ function OrderingSection() {
   const vMinOrder = minOrder ?? (data.minOrderKobo > 0 ? String(data.minOrderKobo / 100) : "");
   const vDeliveryFee = deliveryFee ?? (data.deliveryFeeKobo > 0 ? String(data.deliveryFeeKobo / 100) : "");
   const vPrepNotice = prepNotice ?? String(data.prepNoticeMinutes);
+  const vRiderPay = riderPay ?? String(data.riderCommissionKobo / 100);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -265,6 +267,7 @@ function OrderingSection() {
       minOrderNaira: Number(vMinOrder) || 0,
       deliveryFeeNaira: Number(vDeliveryFee) || 0,
       prepNoticeMinutes: Math.round(Number(vPrepNotice) || 0),
+      riderCommissionNaira: Number(vRiderPay) || 0,
     });
   }
 
@@ -363,6 +366,21 @@ function OrderingSection() {
             Current: {formatNaira((Number(vDeliveryFee) || 0) * 100)}
           </span>
         </label>
+        <label className="block">
+          <span className={labelCls}>Rider pay per delivery (₦)</span>
+          <input
+            data-testid="ordering-rider-pay"
+            className={inputCls}
+            value={vRiderPay}
+            disabled={!canManage}
+            onChange={(e) => setRiderPay(e.target.value.replace(/[^0-9.]/g, ""))}
+            placeholder="500"
+            inputMode="decimal"
+          />
+          <span className="mt-1 block text-xs text-royal-dim/70">
+            Earned for each completed delivery — tracked on the Riders page.
+          </span>
+        </label>
       </div>
       {notice && (
         <p
@@ -400,7 +418,7 @@ function DeliveryZonesSection() {
   const query = trpc.ordering.settings.useQuery();
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  type ZoneRow = { id?: number; name: string; feeNaira: string; active: boolean };
+  type ZoneRow = { id?: number; name: string; feeNaira: string; etaMinutes: string; active: boolean };
   const [rows, setRows] = useState<ZoneRow[] | null>(null);
 
   const data = query.data;
@@ -420,6 +438,7 @@ function DeliveryZonesSection() {
       id: z.id,
       name: z.name,
       feeNaira: z.feeKobo > 0 ? String(z.feeKobo / 100) : "",
+      etaMinutes: String(z.etaMinutes),
       active: z.active,
     }));
 
@@ -437,6 +456,7 @@ function DeliveryZonesSection() {
           id: r.id,
           name: r.name.trim(),
           feeNaira: Number(r.feeNaira) || 0,
+          etaMinutes: Math.max(5, Math.round(Number(r.etaMinutes) || 25)),
           active: r.active,
         })),
     });
@@ -465,7 +485,7 @@ function DeliveryZonesSection() {
         {vRows.map((zone, i) => (
           <div
             key={zone.id ?? `new-${i}`}
-            className="grid grid-cols-[1fr_auto] items-end gap-3 border border-royal-line/60 p-4 sm:grid-cols-[1fr_160px_auto_auto] sm:gap-4"
+            className="grid grid-cols-[1fr_auto] items-end gap-3 border border-royal-line/60 p-4 sm:grid-cols-[1fr_120px_110px_auto_auto] sm:gap-4"
           >
             <label className="block min-w-0">
               <span className={labelCls}>Zone name</span>
@@ -490,6 +510,20 @@ function DeliveryZonesSection() {
                 }
                 placeholder="0"
                 inputMode="decimal"
+              />
+            </label>
+            <label className="block">
+              <span className={labelCls}>ETA (min)</span>
+              <input
+                data-testid={`zone-eta-${i}`}
+                className={inputCls}
+                value={zone.etaMinutes}
+                disabled={!canManage}
+                onChange={(e) =>
+                  patchRow(i, { etaMinutes: e.target.value.replace(/[^0-9]/g, "") })
+                }
+                placeholder="25"
+                inputMode="numeric"
               />
             </label>
             <label className="flex items-center gap-2 pb-2 text-xs text-royal-dim">
@@ -527,7 +561,7 @@ function DeliveryZonesSection() {
         <button
           type="button"
           data-testid="zone-add"
-          onClick={() => setRows([...vRows, { name: "", feeNaira: "", active: true }])}
+          onClick={() => setRows([...vRows, { name: "", feeNaira: "", etaMinutes: "25", active: true }])}
           className="mt-4 flex items-center gap-2 border border-royal-line px-4 py-2 text-xs font-semibold uppercase tracking-[0.15em] text-royal-dim transition-colors hover:border-royal-accent hover:text-royal-accent"
         >
           <Plus className="h-4 w-4" strokeWidth={1.75} />

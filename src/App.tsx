@@ -37,6 +37,7 @@ import ReportsPage from "@/pages/Reports";
 import SettingsPage from "@/pages/Settings";
 import SettlementsPage from "@/pages/Settlements";
 import PermissionsPage from "@/pages/Permissions";
+import RidersPage from "@/pages/Riders";
 
 /** Wrap a page in the nav item's permission gate (looked up by path). */
 function gated(path: string, page: ReactNode) {
@@ -90,6 +91,7 @@ export default function App() {
         <Route path="/reports" element={gated("/reports", <ReportsPage />)} />
         <Route path="/settlements" element={gated("/settlements", <SettlementsPage />)} />
         <Route path="/staff" element={gated("/staff", <StaffPage />)} />
+        <Route path="/riders" element={gated("/riders", <RidersPage />)} />
         <Route path="/settings" element={gated("/settings", <SettingsPage />)} />
         <Route path="/permissions" element={gated("/permissions", <PermissionsPage />)} />
       </Route>

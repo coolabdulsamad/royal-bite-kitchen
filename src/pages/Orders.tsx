@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Bike,
+  Check,
   ChefHat,
   CircleDollarSign,
   Clock3,
+  Hand,
+  MapPin,
   Plug,
   Plus,
   Printer,
@@ -18,10 +21,12 @@ import { printerManager, usePrinter } from "@/lib/printing/printer";
 import { formatNaira } from "@contracts/money";
 import {
   ACTIVE_ORDER_STATUSES,
+  formatEtaRange,
   nextOrderStep,
   ORDER_ELAPSED_LATE_MIN,
   ORDER_ELAPSED_WARN_MIN,
   ORDER_STATUS_LABEL,
+  RIDER_OFFER_LABEL,
   type OrderAdvanceStep,
   type OrderStatus,
 } from "@contracts/orders";
@@ -138,13 +143,77 @@ export default function OrdersPage() {
   const assignRider = trpc.orders.assignRider.useMutation({
     onSuccess: () => utils.orders.list.invalidate(),
   });
+  // v57 dispatch handshake: riders request, staff approves, rider accepts.
+  const approveRequest = trpc.orders.approveRequest.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  const declineRequest = trpc.orders.declineRequest.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  const requestDelivery = trpc.orders.requestDelivery.useMutation({
+    onSuccess: () => {
+      utils.orders.availableDeliveries.invalidate();
+      utils.orders.list.invalidate();
+    },
+  });
+  const respondToOffer = trpc.orders.respondToOffer.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  const updateLocation = trpc.orders.updateLocation.useMutation();
   // Only managers dispatch riders — rider accounts never need this list.
   const ridersQuery = trpc.orders.riders.useQuery(undefined, {
     enabled: canManageOrders,
   });
   const riders = ridersQuery.data ?? [];
+  // The rider's open pool — ready own-delivery orders nobody has taken yet.
+  const availableQuery = trpc.orders.availableDeliveries.useQuery(undefined, {
+    enabled: isRider,
+    refetchInterval: 15_000,
+  });
 
   const orders = useMemo(() => query.data ?? [], [query.data]);
+
+  // ── Live location sharing (rider device) ──
+  // While the signed-in rider has an ACCEPTED delivery on the road, their
+  // device keeps posting its GPS position so the customer tracking map moves.
+  const sharingIds = useMemo(
+    () =>
+      isRider && user
+        ? orders
+            .filter(
+              (o) =>
+                o.riderId === user.id &&
+                o.riderOfferStatus === "accepted" &&
+                (o.status === "ready" || o.status === "delivering"),
+            )
+            .map((o) => o.id)
+        : [],
+    [isRider, user, orders],
+  );
+  useEffect(() => {
+    if (sharingIds.length === 0 || !navigator.geolocation) return;
+    let lastPost = 0;
+    const watch = navigator.geolocation.watchPosition(
+      (pos) => {
+        const nowMs = Date.now();
+        if (nowMs - lastPost < 15_000) return; // throttle: one post per 15 s
+        lastPost = nowMs;
+        for (const orderId of sharingIds) {
+          updateLocation.mutate({
+            orderId,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          });
+        }
+      },
+      () => {
+        /* GPS denied — tracking map just stays put; no banner needed */
+      },
+      { enableHighAccuracy: true, maximumAge: 10_000 },
+    );
+    return () => navigator.geolocation.clearWatch(watch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharingIds.join(",")]);
 
   // Rider columns only appear while rider work is actually on the board.
   const boardColumns = useMemo<OrderStatus[]>(() => {
@@ -328,12 +397,68 @@ export default function OrdersPage() {
           </button>
         </p>
       )}
-      {(advance.error || cancel.error || riderAdvance.error || assignRider.error) && (
+      {(advance.error || cancel.error || riderAdvance.error || assignRider.error || approveRequest.error || declineRequest.error || requestDelivery.error || respondToOffer.error) && (
         <p className="mx-4 mt-3 border border-rose-400/40 bg-rose-400/10 px-3 py-2 text-xs text-rose-300 sm:mx-6">
           {advance.error?.message ??
             cancel.error?.message ??
             riderAdvance.error?.message ??
-            assignRider.error?.message}
+            assignRider.error?.message ??
+            approveRequest.error?.message ??
+            declineRequest.error?.message ??
+            requestDelivery.error?.message ??
+            respondToOffer.error?.message}
+        </p>
+      )}
+
+      {/* Rider pool — ready deliveries waiting for a courier (rider logins) */}
+      {isRider && (availableQuery.data?.length ?? 0) > 0 && (
+        <div
+          className="mx-4 mt-3 border border-royal-accent/50 bg-royal-accent/5 p-3 sm:mx-6"
+          data-testid="rider-pool"
+        >
+          <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.25em] text-royal-accent">
+            <Hand className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Ready for a rider — tap to ask dispatch
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {availableQuery.data!.map((a) => (
+              <div
+                key={a.id}
+                className="flex items-center justify-between gap-2 border border-royal-line/60 bg-royal-surface/60 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-royal-cream">{a.orderNo}</p>
+                  <p className="truncate text-xs text-royal-dim">
+                    {a.deliveryZone ?? "Own rider"} · {formatNaira(a.deliveryFeeKobo)}
+                    {a.etaMinutes ? ` · ~${formatEtaRange(a.etaMinutes)}` : ""}
+                  </p>
+                  <p className="truncate text-xs text-royal-dim/80">{a.deliveryAddress}</p>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`pool-request-${a.id}`}
+                  disabled={a.requested || requestDelivery.isPending}
+                  onClick={() => requestDelivery.mutate({ orderId: a.id })}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] transition-colors ${
+                    a.requested
+                      ? "border-royal-line text-royal-dim"
+                      : "border-royal-accent bg-royal-accent text-royal-bg hover:bg-royal-accent/85"
+                  } disabled:opacity-60`}
+                >
+                  {a.requested ? "Requested…" : "Take it"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Live location notice (rider) */}
+      {sharingIds.length > 0 && (
+        <p className="mx-4 mt-3 flex items-center gap-2 border border-emerald-400/40 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-300 sm:mx-6">
+          <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          Sharing your live location on {sharingIds.length} active{" "}
+          {sharingIds.length === 1 ? "delivery" : "deliveries"} — customers can watch you on the tracking map.
         </p>
       )}
 
@@ -393,6 +518,15 @@ export default function OrdersPage() {
                         onAssignRider={(riderId) =>
                           assignRider.mutate({ orderId: o.id, riderId })
                         }
+                        onApproveRequest={(requestId) =>
+                          approveRequest.mutate({ requestId })
+                        }
+                        onDeclineRequest={(requestId) =>
+                          declineRequest.mutate({ requestId })
+                        }
+                        onRespondToOffer={(accept) =>
+                          respondToOffer.mutate({ orderId: o.id, accept })
+                        }
                         onPay={() => payOrder(o)}
                         onPrint={() => printTicket(o)}
                         onCancel={() => setCancelling(o)}
@@ -430,6 +564,15 @@ export default function OrdersPage() {
                 }
                 onAssignRider={(riderId) =>
                   assignRider.mutate({ orderId: o.id, riderId })
+                }
+                onApproveRequest={(requestId) =>
+                  approveRequest.mutate({ requestId })
+                }
+                onDeclineRequest={(requestId) =>
+                  declineRequest.mutate({ requestId })
+                }
+                onRespondToOffer={(accept) =>
+                  respondToOffer.mutate({ orderId: o.id, accept })
                 }
                 onPay={() => payOrder(o)}
                 onPrint={() => printTicket(o)}
@@ -485,6 +628,9 @@ function TicketCard({
   onAdvance,
   onRiderAdvance,
   onAssignRider,
+  onApproveRequest,
+  onDeclineRequest,
+  onRespondToOffer,
   onPay,
   onPrint,
   onCancel,
@@ -501,6 +647,9 @@ function TicketCard({
   onAdvance: (to: OrderAdvanceStep) => void;
   onRiderAdvance: (to: "delivering" | "delivered") => void;
   onAssignRider: (riderId: number | null) => void;
+  onApproveRequest: (requestId: number) => void;
+  onDeclineRequest: (requestId: number) => void;
+  onRespondToOffer: (accept: boolean) => void;
   onPay: () => void;
   onPrint: () => void;
   onCancel: () => void;
@@ -522,14 +671,25 @@ function TicketCard({
     (order.source === "web" || order.source === "whatsapp" || order.source === "instagram");
   /** The signed-in rider is the courier on this ticket. */
   const mineAsRider = isRider && riderId !== null && order.riderId === riderId;
-  /** Rider self-service step: ready → delivering → delivered. */
-  const riderStep: "delivering" | "delivered" | null = mineAsRider
-    ? order.status === "ready"
-      ? "delivering"
-      : order.status === "delivering"
-        ? "delivered"
-        : null
-    : null;
+  /** Rider self-service step: ready → delivering → delivered. Unlocked ONLY
+   *  after the rider Accepts the assignment (v57 handshake). */
+  const riderStep: "delivering" | "delivered" | null =
+    mineAsRider && order.riderOfferStatus === "accepted"
+      ? order.status === "ready"
+        ? "delivering"
+        : order.status === "delivering"
+          ? "delivered"
+          : null
+      : null;
+  /** The rider still needs to answer this offer. */
+  const offerPending = mineAsRider && order.riderOfferStatus === "offered";
+  /** Staff-side dispatch state for the rider slot. */
+  const offerTone =
+    order.riderOfferStatus === "accepted"
+      ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-300"
+      : order.riderOfferStatus === "declined"
+        ? "border-rose-400/50 text-rose-300"
+        : "border-amber-400/50 bg-amber-400/10 text-amber-300";
 
   return (
     <article
@@ -646,11 +806,23 @@ function TicketCard({
             <p className="pl-[18px]">{order.deliveryAddress}</p>
           )}
           {ownDelivery && (
-            <p className="pl-[18px]">
+            <p className="pl-[18px] flex flex-wrap items-center gap-1.5">
               Rider:{" "}
               <span className={order.riderName ? "text-royal-cream" : "text-amber-300"}>
                 {order.riderName ?? "Unassigned"}
               </span>
+              {order.riderId !== null && order.riderOfferStatus !== "none" && (
+                <span
+                  className={`border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] ${offerTone}`}
+                >
+                  {RIDER_OFFER_LABEL[order.riderOfferStatus]}
+                </span>
+              )}
+            </p>
+          )}
+          {ownDelivery && order.etaMinutes !== null && (
+            <p className="pl-[18px] text-royal-dim/80">
+              ETA: ~{formatEtaRange(order.etaMinutes)} from order time
             </p>
           )}
         </div>
@@ -703,43 +875,116 @@ function TicketCard({
 
       {/* Dispatch — managers hand own-delivery tickets to a rider */}
       {ownDelivery && canManage && active && order.status !== "delivered" && (
-        <div className="mt-3 flex items-center gap-2">
-          <label
-            htmlFor={`rider-${order.id}`}
-            className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.15em] text-royal-dim"
-          >
-            Rider
-          </label>
-          <select
-            id={`rider-${order.id}`}
-            value={order.riderId ?? ""}
-            disabled={pending}
-            onChange={(e) =>
-              onAssignRider(e.target.value === "" ? null : Number(e.target.value))
-            }
-            className="min-w-0 flex-1 border border-royal-line bg-royal-surface px-2 py-1.5 text-xs text-royal-cream focus:border-royal-accent focus:outline-none disabled:opacity-40"
-          >
-            <option value="">Unassigned</option>
-            {riders.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+        <div className="mt-3 space-y-2">
+          {/* Riders asking to take this order — approve one or assign directly */}
+          {order.riderId === null && order.pendingRequests.length > 0 && (
+            <div data-testid={`requests-${order.id}`}>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-royal-accent">
+                Riders asking for this order
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {order.pendingRequests.map((q) => (
+                  <span
+                    key={q.requestId}
+                    className="flex items-center gap-1 border border-royal-accent/50 bg-royal-accent/10 py-0.5 pl-2 pr-1 text-[10px] font-semibold text-royal-accent"
+                  >
+                    {q.riderName}
+                    <button
+                      type="button"
+                      data-testid={`approve-${q.requestId}`}
+                      title={`Approve ${q.riderName}`}
+                      disabled={pending}
+                      onClick={() => onApproveRequest(q.requestId)}
+                      className="flex h-5 w-5 items-center justify-center border border-emerald-400/60 text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-40"
+                    >
+                      <Check className="h-3 w-3" strokeWidth={2} />
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`decline-${q.requestId}`}
+                      title={`Decline ${q.riderName}`}
+                      disabled={pending}
+                      onClick={() => onDeclineRequest(q.requestId)}
+                      className="flex h-5 w-5 items-center justify-center border border-rose-400/60 text-rose-300 transition-colors hover:bg-rose-400/20 disabled:opacity-40"
+                    >
+                      <X className="h-3 w-3" strokeWidth={2} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor={`rider-${order.id}`}
+              className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.15em] text-royal-dim"
+            >
+              Rider
+            </label>
+            <select
+              id={`rider-${order.id}`}
+              value={order.riderId ?? ""}
+              disabled={pending}
+              onChange={(e) =>
+                onAssignRider(e.target.value === "" ? null : Number(e.target.value))
+              }
+              className="min-w-0 flex-1 border border-royal-line bg-royal-surface px-2 py-1.5 text-xs text-royal-cream focus:border-royal-accent focus:outline-none disabled:opacity-40"
+            >
+              <option value="">Unassigned</option>
+              {riders.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
+
+      {/* Rider answers their assignment offer (v57) */}
+      {offerPending && (
+        <div className="mt-3 flex items-center gap-2" data-testid={`offer-${order.id}`}>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => onRespondToOffer(true)}
+            className="flex-1 rounded-full border border-emerald-400 bg-emerald-400 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-bg transition-colors hover:bg-emerald-400/85 disabled:opacity-40"
+          >
+            Accept delivery
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => onRespondToOffer(false)}
+            className="flex-1 rounded-full border border-rose-400 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-rose-300 transition-colors hover:bg-rose-400/10 disabled:opacity-40"
+          >
+            Decline
+          </button>
+        </div>
+      )}
+
 
       {/* Actions */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {next && canManage && (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => onAdvance(next.to)}
-            className="flex-1 rounded-full border border-royal-accent bg-royal-accent px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-bg transition-colors hover:bg-royal-accent/85 disabled:opacity-40"
-          >
-            {next.action}
-          </button>
+          next.to === "delivering" && ownDelivery &&
+          (order.riderId === null || order.riderOfferStatus !== "accepted") ? (
+            <p
+              className="flex-1 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-center text-[10px] font-semibold uppercase tracking-[0.12em] text-amber-300"
+              title="The rider must accept the assignment before the food goes out"
+            >
+              {order.riderId === null ? "Assign a rider first" : "Waiting for rider to accept"}
+            </p>
+          ) : (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => onAdvance(next.to)}
+              className="flex-1 rounded-full border border-royal-accent bg-royal-accent px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-bg transition-colors hover:bg-royal-accent/85 disabled:opacity-40"
+            >
+              {next.action}
+            </button>
+          )
         )}
         {riderStep && (
           <button

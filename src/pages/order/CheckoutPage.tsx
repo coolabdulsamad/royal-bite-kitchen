@@ -12,8 +12,11 @@ import {
   Minus,
   Plus,
   Store,
+  Timer,
   Trash2,
 } from "lucide-react";
+import { formatEtaRange } from "@contracts/orders";
+import { DEFAULT_ZONE_ETA_MINUTES } from "@contracts/settings";
 import { trpc } from "@/providers/trpc";
 import {
   cartTotalKobo,
@@ -207,6 +210,16 @@ export default function CheckoutPage() {
       : 0;
   const total = subtotal + deliveryFeeKobo;
 
+  // ETA preview (v57) — kitchen prep plus the zone's travel time, shown as a
+  // range so the customer knows roughly when to expect the food. The server
+  // snapshots the same estimate on the order at placement time.
+  const prepMinutes = catalog.data?.prepNoticeMinutes ?? 0;
+  const etaPoint =
+    prepMinutes +
+    (fulfillment === "delivery"
+      ? (chosenZone?.etaMinutes ?? DEFAULT_ZONE_ETA_MINUTES)
+      : 0);
+
   // v49: when the address book loads and the customer hasn't touched anything,
   // preselect their default (or first) saved address and flip to delivery.
   const defaultPickedRef = useRef(false);
@@ -377,6 +390,15 @@ export default function CheckoutPage() {
                       Delivery · {chosenZone ? chosenZone.name : "Other areas"}
                     </span>
                     <span className="font-semibold">{formatShopNaira(deliveryFeeKobo)}</span>
+                  </div>
+                )}
+                {prepMinutes > 0 && (
+                  <div className="flex items-center justify-between text-sm" data-testid="checkout-eta-row">
+                    <span className="flex items-center gap-1.5" style={{ color: APP.inkSoft }}>
+                      <Timer className="h-3.5 w-3.5" style={{ color: APP.purple }} />
+                      {fulfillment === "delivery" ? "Estimated delivery" : "Ready in about"}
+                    </span>
+                    <span className="font-semibold">{formatEtaRange(etaPoint)}</span>
                   </div>
                 )}
                 <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1 pt-1">

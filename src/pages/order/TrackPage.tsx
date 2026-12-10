@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowLeft, Bike, Building2, Check, ChefHat, Copy, Home, PackageCheck, ReceiptText, Phone } from "lucide-react";
+import { ArrowLeft, Bike, Building2, Check, ChefHat, Copy, Home, Navigation, PackageCheck, ReceiptText, Phone, Timer } from "lucide-react";
+import { etaRemainingMinutes, formatEtaRange } from "@contracts/orders";
 import { trpc } from "@/providers/trpc";
 import { APP, formatShopNaira } from "./shopTheme";
 import { TRANSFER_PAY_KEY } from "./CheckoutPage";
+import LiveRiderMap from "./LiveRiderMap";
 
 const LAST_ORDER_KEY = "rbk_shop_last_order";
 
@@ -96,6 +98,31 @@ export default function TrackPage() {
   const steps = isDelivery ? STEPS_DELIVERY : STEPS_PICKUP;
   const idx = data ? stepIndex(data.status, data.fulfillment) : -1;
   const done = idx >= steps.length;
+
+  // Ticking clock (v57) — the ETA banner counts down from the estimate
+  // stored at order time; refreshes every 30s alongside the 10s data poll.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const activeEta = useMemo(() => {
+    if (!data || data.etaMinutes === null || data.status === "cancelled") return null;
+    const terminal =
+      data.status === "delivered" || data.status === "completed" || data.status === "served";
+    if (terminal) return null;
+    return { remaining: etaRemainingMinutes(data.etaMinutes, data.placedAt, nowMs) };
+  }, [data, nowMs]);
+
+  const etaHeadline =
+    activeEta === null
+      ? null
+      : activeEta.remaining > 0
+        ? `About ${formatEtaRange(activeEta.remaining)} to go`
+        : isDelivery
+          ? "Arriving any moment now"
+          : "Ready any moment now";
 
   // Bank-transfer hand-off from checkout (v49): show where to send the money
   // until the payment is confirmed. Clears once the order is paid.
@@ -244,6 +271,74 @@ export default function TrackPage() {
                   Use your phone number as the transfer narration. We'll confirm your payment
                   and start cooking — this page updates on its own.
                 </p>
+              </div>
+            )}
+
+            {/* ETA countdown (v57) — a friendly range that ticks down */}
+            {activeEta && etaHeadline && (
+              <div
+                className="mt-4 flex items-center gap-3 rounded-2xl p-4 text-white md:p-5"
+                style={{ background: APP.purple }}
+                data-testid="track-eta"
+              >
+                <Timer className="h-7 w-7 shrink-0" />
+                <div className="min-w-0">
+                  <p className="font-display text-xl leading-tight" data-testid="track-eta-headline">
+                    {etaHeadline}
+                  </p>
+                  <p className="mt-0.5 text-[11px] opacity-80">
+                    Estimated {isDelivery ? "delivery" : "pickup"} window:{" "}
+                    {formatEtaRange(data.etaMinutes ?? 5)} from order time · ordered at{" "}
+                    {new Date(data.placedAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Live rider map (v57) — appears once the rider is on the road */}
+            {isDelivery && (data.status === "ready" || data.status === "delivering") && (
+              <div
+                className="mt-4 rounded-2xl bg-white p-4 shadow-[0_2px_10px_rgba(36,16,51,0.06)] md:p-5"
+                data-testid="track-live"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p
+                    className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em]"
+                    style={{ color: APP.inkSoft }}
+                  >
+                    <Navigation className="h-4 w-4" style={{ color: APP.purple }} />
+                    Live rider tracking
+                  </p>
+                  {data.rider?.at && (
+                    <p className="text-[11px]" style={{ color: APP.inkSoft }} data-testid="track-live-updated">
+                      Updated{" "}
+                      {Math.max(0, Math.round((nowMs - new Date(data.rider.at).getTime()) / 1000))}s ago
+                    </p>
+                  )}
+                </div>
+                {data.riderName && (
+                  <p className="mt-1.5 text-sm font-semibold" style={{ color: APP.night }} data-testid="track-rider-name">
+                    {data.riderName} is{" "}
+                    {data.status === "delivering" ? "on the way to you" : "collecting your order"}
+                  </p>
+                )}
+                <div className="mt-3">
+                  {data.rider ? (
+                    <LiveRiderMap rider={data.rider} destination={data.destination} />
+                  ) : (
+                    <p
+                      className="rounded-xl px-4 py-3 text-xs leading-relaxed"
+                      style={{ background: APP.cream, color: APP.inkSoft }}
+                      data-testid="track-live-waiting"
+                    >
+                      The rider&apos;s live position will appear on a map here as soon as their
+                      phone starts sharing GPS — this page updates on its own.
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 
