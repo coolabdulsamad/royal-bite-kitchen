@@ -7,6 +7,8 @@ import {
   CircleDollarSign,
   Clock3,
   Hand,
+  ImageIcon,
+  Landmark,
   MapPin,
   Plug,
   Plus,
@@ -203,6 +205,8 @@ export default function OrdersPage() {
             orderId,
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
+            // Device ground speed (m/s) — powers the customer's live countdown.
+            speed: pos.coords.speed ?? null,
           });
         }
       },
@@ -657,6 +661,24 @@ function TicketCard({
   const active = (ACTIVE_ORDER_STATUSES as readonly string[]).includes(order.status);
   /** Bill settled, kitchen possibly still working — no second charge. */
   const paid = order.saleId !== null;
+  // ── Bank-transfer receipts (v58) ──
+  // WhatsApp/Instagram customers paying by transfer send a photo of the
+  // receipt; it lands on this card. Staff views it, then confirms the
+  // payment (books the sale) or rejects a wrong/fake receipt.
+  const utils = trpc.useUtils();
+  const [viewingReceipt, setViewingReceipt] = useState<number | null>(null);
+  const confirmTransfer = trpc.orders.confirmTransferPayment.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  const rejectReceipt = trpc.orders.rejectReceipt.useMutation({
+    onSuccess: () => utils.orders.list.invalidate(),
+  });
+  const paymentError =
+    confirmTransfer.error?.message ?? rejectReceipt.error?.message ?? null;
+  /** Transfer order waiting for its receipt to be checked. */
+  const awaitingTransfer =
+    order.paymentMethod === "transfer" && !paid && order.status !== "cancelled";
+  const pendingReceipts = order.pendingReceipts ?? [];
   const min = elapsedMinutes(order.createdAt, now);
   const elapsedTone =
     min >= ORDER_ELAPSED_LATE_MIN
@@ -731,6 +753,30 @@ function TicketCard({
               className="border border-emerald-400/50 bg-emerald-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-emerald-300"
             >
               Paid
+            </span>
+          )}
+          {!paid &&
+            active &&
+            (order.source === "web" ||
+              order.source === "whatsapp" ||
+              order.source === "instagram") &&
+            order.paymentMethod !== "online" && (
+              <span
+                data-testid={`order-payment-${order.paymentMethod}`}
+                className={`border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] ${
+                  order.paymentMethod === "transfer"
+                    ? "border-amber-400/50 bg-amber-400/10 text-amber-300"
+                    : "border-royal-line text-royal-dim"
+                }`}
+              >
+                {order.paymentMethod === "transfer"
+                  ? "Transfer · awaiting receipt"
+                  : "Pay on handover"}
+              </span>
+            )}
+          {!paid && order.paymentMethod === "transfer" && pendingReceipts.length > 0 && (
+            <span className="border border-royal-accent/60 bg-royal-accent/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-royal-accent">
+              {pendingReceipts.length} receipt{pendingReceipts.length === 1 ? "" : "s"}
             </span>
           )}
           {order.source !== "pos" && order.settlementState && (
@@ -837,6 +883,55 @@ function TicketCard({
         <p className="mt-2 border border-rose-400/30 bg-rose-400/10 px-2 py-1 text-xs text-rose-300">
           {order.cancelReason}
         </p>
+      )}
+
+      {/* Transfer receipts — customer sent proof, staff confirms the money */}
+      {awaitingTransfer && (
+        <div
+          className="mt-2 space-y-2 border border-amber-400/40 bg-amber-400/5 px-2 py-2"
+          data-testid={`transfer-panel-${order.id}`}
+        >
+          <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.15em] text-amber-300">
+            <Landmark className="h-3 w-3" strokeWidth={1.75} />
+            Bank transfer — awaiting confirmation
+          </p>
+          {pendingReceipts.map((rc) => (
+            <div key={rc.receiptId} className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid={`view-receipt-${rc.receiptId}`}
+                onClick={() => setViewingReceipt(rc.receiptId)}
+                className="flex min-w-0 flex-1 items-center gap-1.5 border border-royal-line px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-cream transition-colors hover:border-royal-accent hover:text-royal-accent"
+              >
+                <ImageIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                View receipt
+              </button>
+              <button
+                type="button"
+                title="Reject this receipt (wrong or unreadable)"
+                disabled={rejectReceipt.isPending || confirmTransfer.isPending}
+                onClick={() => rejectReceipt.mutate({ receiptId: rc.receiptId })}
+                className="flex h-7 w-7 shrink-0 items-center justify-center border border-royal-line text-royal-dim transition-colors hover:border-rose-400 hover:text-rose-400 disabled:opacity-40"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          ))}
+          {canManage && (
+            <button
+              type="button"
+              data-testid={`confirm-transfer-${order.id}`}
+              disabled={confirmTransfer.isPending || rejectReceipt.isPending}
+              onClick={() => confirmTransfer.mutate({ orderId: order.id })}
+              className="w-full rounded-full border border-emerald-400 bg-emerald-400 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-royal-bg transition-colors hover:bg-emerald-400/85 disabled:opacity-40"
+            >
+              {confirmTransfer.isPending ? "Confirming…" : "Confirm payment received"}
+            </button>
+          )}
+          {paymentError && (
+            <p className="text-xs text-rose-400">{paymentError}</p>
+          )}
+        </div>
       )}
 
       {/* Lines */}
@@ -1025,8 +1120,159 @@ function TicketCard({
             <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         )}
+        {paid && order.paymentMethod === "transfer" && order.source !== "pos" && (
+          <button
+            type="button"
+            onClick={() => setViewingReceipt(-1)}
+            title="View the customer's transfer receipt"
+            className="flex h-8 w-8 items-center justify-center border border-royal-line text-royal-dim transition-colors hover:border-royal-accent hover:text-royal-accent"
+          >
+            <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+        )}
       </div>
+
+      {viewingReceipt === -1 && (
+        <TransferReceiptsModal
+          orderId={order.id}
+          orderNo={order.orderNo}
+          onClose={() => setViewingReceipt(null)}
+        />
+      )}
+      {viewingReceipt !== null && viewingReceipt > 0 && (
+        <ReceiptImageModal
+          receiptId={viewingReceipt}
+          onClose={() => setViewingReceipt(null)}
+        />
+      )}
     </article>
+  );
+}
+
+function ReceiptImageModal({
+  receiptId,
+  onClose,
+}: {
+  receiptId: number;
+  onClose: () => void;
+}) {
+  const image = trpc.orders.receiptImage.useQuery({ receiptId });
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80" onClick={onClose} />
+      <div className="relative flex max-h-[90vh] w-full max-w-lg flex-col border border-royal-line bg-royal-bg">
+        <div className="flex items-center justify-between border-b border-royal-line px-4 py-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-royal-accent">
+            Transfer receipt #{receiptId}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1.5 text-royal-dim transition-colors hover:text-royal-cream"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+        <div className="royal-scroll min-h-40 flex-1 overflow-y-auto p-4">
+          {image.isLoading && (
+            <p className="py-10 text-center text-sm text-royal-dim">Loading receipt…</p>
+          )}
+          {image.isError && (
+            <p className="py-10 text-center text-sm text-rose-400">{image.error.message}</p>
+          )}
+          {image.data && (
+            <img
+              src={image.data.dataUrl}
+              alt={`Transfer receipt ${receiptId}`}
+              className="mx-auto max-h-[70vh] w-auto max-w-full border border-royal-line/50"
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** All receipts tied to a paid transfer order — audit trail after confirm. */
+function TransferReceiptsModal({
+  orderId,
+  orderNo,
+  onClose,
+}: {
+  orderId: number;
+  orderNo: string;
+  onClose: () => void;
+}) {
+  const receipts = trpc.orders.orderReceipts.useQuery({ orderId });
+  const [viewing, setViewing] = useState<number | null>(null);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80" onClick={onClose} />
+      <div className="relative w-full max-w-md border border-royal-line bg-royal-bg p-5">
+        <div className="flex items-center justify-between">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-royal-accent">
+            Transfer receipts · {orderNo}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1.5 text-royal-dim transition-colors hover:text-royal-cream"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+        {receipts.isLoading && (
+          <p className="py-8 text-center text-sm text-royal-dim">Loading…</p>
+        )}
+        {receipts.isError && (
+          <p className="py-8 text-center text-sm text-rose-400">{receipts.error.message}</p>
+        )}
+        {receipts.data && receipts.data.length === 0 && (
+          <p className="py-8 text-center text-sm text-royal-dim">No receipts on this order.</p>
+        )}
+        <ul className="mt-3 space-y-2">
+          {(receipts.data ?? []).map((rc) => (
+            <li
+              key={rc.id}
+              className="flex items-center gap-2 border border-royal-line/60 px-3 py-2"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-royal-cream">
+                  Receipt #{rc.id} ·{" "}
+                  <span
+                    className={
+                      rc.status === "confirmed"
+                        ? "text-emerald-300"
+                        : rc.status === "rejected"
+                          ? "text-rose-300"
+                          : "text-amber-300"
+                    }
+                  >
+                    {rc.status}
+                  </span>
+                </p>
+                <p className="text-[10px] text-royal-dim">
+                  {new Date(rc.createdAt).toLocaleString("en-NG")}
+                  {rc.reviewerName ? ` · by ${rc.reviewerName}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewing(rc.id)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center border border-royal-line text-royal-dim transition-colors hover:border-royal-accent hover:text-royal-accent"
+              >
+                <ImageIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {viewing !== null && (
+        <ReceiptImageModal receiptId={viewing} onClose={() => setViewing(null)} />
+      )}
+    </div>
   );
 }
 

@@ -37,6 +37,7 @@ interface ProfileForm {
   nextOfKinPhone: string;
   bankName: string;
   bankAccountNumber: string;
+  nin: string;
   /** Monthly salary in NAIRA as typed ("" = not set). */
   salary: string;
   salaryNote: string;
@@ -57,6 +58,7 @@ const EMPTY_PROFILE: ProfileForm = {
   nextOfKinPhone: "",
   bankName: "",
   bankAccountNumber: "",
+  nin: "",
   salary: "",
   salaryNote: "",
 };
@@ -82,6 +84,7 @@ type StaffRow = {
   nextOfKinPhone: string | null;
   bankName: string | null;
   bankAccountNumber: string | null;
+  nin: string | null;
   salaryKobo: number | null;
   salaryNote: string | null;
 };
@@ -102,6 +105,7 @@ function profileFromRow(s: StaffRow): ProfileForm {
     nextOfKinPhone: s.nextOfKinPhone ?? "",
     bankName: s.bankName ?? "",
     bankAccountNumber: s.bankAccountNumber ?? "",
+    nin: s.nin ?? "",
     salary: s.salaryKobo != null ? String(s.salaryKobo / 100) : "",
     salaryNote: s.salaryNote ?? "",
   };
@@ -125,6 +129,7 @@ function profileForCreate(p: ProfileForm) {
     nextOfKinPhone: orUndef(p.nextOfKinPhone),
     bankName: orUndef(p.bankName),
     bankAccountNumber: orUndef(p.bankAccountNumber),
+    nin: orUndef(p.nin),
     salaryKobo: p.salary.trim() === "" ? undefined : Number(p.salary),
     salaryNote: orUndef(p.salaryNote),
   };
@@ -148,6 +153,7 @@ function profileForUpdate(p: ProfileForm) {
     nextOfKinPhone: orNull(p.nextOfKinPhone),
     bankName: orNull(p.bankName),
     bankAccountNumber: orNull(p.bankAccountNumber),
+    nin: orNull(p.nin),
     salaryKobo: p.salary.trim() === "" ? null : Number(p.salary),
     salaryNote: orNull(p.salaryNote),
   };
@@ -209,6 +215,7 @@ function ProfileFields({
       {text("employmentDate", "Employment date", { type: "date" })}
       {text("bankName", "Bank name", { maxLength: 80 })}
       {text("bankAccountNumber", "Bank account number", { maxLength: 20 })}
+      {text("nin", "NIN (National ID Number)", { placeholder: "11 digits, e.g. 12345678901", maxLength: 11 })}
       <div className="sm:col-span-2">
         <p className="mb-4 mt-2 border-t border-royal-line/60 pt-4 text-[10px] font-semibold uppercase tracking-[0.3em] text-royal-dim/70">
           Salary structure

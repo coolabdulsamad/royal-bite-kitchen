@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, Bike, Building2, Check, ChefHat, Copy, Home, Navigation, PackageCheck, ReceiptText, Phone, Timer } from "lucide-react";
-import { etaRemainingMinutes, formatEtaRange } from "@contracts/orders";
+import { etaRemainingMinutes, formatCountdown, formatDistance, formatEtaRange } from "@contracts/orders";
 import { trpc } from "@/providers/trpc";
 import { APP, formatShopNaira } from "./shopTheme";
 import { TRANSFER_PAY_KEY } from "./CheckoutPage";
@@ -106,6 +106,34 @@ export default function TrackPage() {
     const t = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
+
+  // ── Glovo-style live countdown (v58) ──
+  // While the rider is on the road, the server computes remaining seconds
+  // from their GPS position + device speed. We anchor that to the local
+  // clock and tick once a second, re-anchoring on every fresh poll so the
+  // countdown self-corrects instead of drifting.
+  const tracking = data?.tracking ?? null;
+  const liveCountdown = Boolean(tracking && data?.status === "delivering");
+  const [anchor, setAnchor] = useState<{ seconds: number; at: number } | null>(null);
+  const [nowFast, setNowFast] = useState(() => Date.now());
+  useEffect(() => {
+    if (!tracking || tracking.etaSeconds === null) {
+      setAnchor(null);
+      return;
+    }
+    setAnchor({ seconds: tracking.etaSeconds, at: Date.now() });
+    // tracking.at changes on every fresh rider fix — that's our re-anchor signal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracking?.at, tracking?.distanceMeters]);
+  useEffect(() => {
+    if (!liveCountdown) return;
+    const t = setInterval(() => setNowFast(Date.now()), 1_000);
+    return () => clearInterval(t);
+  }, [liveCountdown]);
+  const liveRemaining =
+    liveCountdown && anchor
+      ? Math.max(0, Math.round(anchor.seconds - (nowFast - anchor.at) / 1000))
+      : null;
 
   const activeEta = useMemo(() => {
     if (!data || data.etaMinutes === null || data.status === "cancelled") return null;
@@ -274,8 +302,9 @@ export default function TrackPage() {
               </div>
             )}
 
-            {/* ETA countdown (v57) — a friendly range that ticks down */}
-            {activeEta && etaHeadline && (
+            {/* ETA countdown (v57) — a friendly range that ticks down;
+                hidden while the live rider countdown (v58) is running */}
+            {activeEta && etaHeadline && !liveCountdown && (
               <div
                 className="mt-4 flex items-center gap-3 rounded-2xl p-4 text-white md:p-5"
                 style={{ background: APP.purple }}
@@ -325,6 +354,47 @@ export default function TrackPage() {
                     {data.status === "delivering" ? "on the way to you" : "collecting your order"}
                   </p>
                 )}
+
+                {/* Live arrival countdown — computed from the rider's speed */}
+                {liveCountdown && (
+                  <div
+                    className="mt-3 rounded-2xl p-4 text-white md:p-5"
+                    style={{ background: APP.purple }}
+                    data-testid="track-countdown"
+                  >
+                    {liveRemaining !== null && liveRemaining > 0 ? (
+                      <>
+                        <p className="text-[11px] font-bold uppercase tracking-[0.2em] opacity-80">
+                          Arriving in
+                        </p>
+                        <p
+                          className="mt-1 font-display text-5xl leading-none tabular-nums"
+                          data-testid="track-countdown-clock"
+                        >
+                          {formatCountdown(liveRemaining)}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="font-display text-2xl" data-testid="track-countdown-clock">
+                        Arriving now — please come out
+                      </p>
+                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] opacity-85">
+                      {tracking?.distanceMeters != null && (
+                        <span data-testid="track-countdown-distance">
+                          {formatDistance(tracking.distanceMeters)} away
+                        </span>
+                      )}
+                      {tracking?.speedMs != null && tracking.speedMs >= 1 && (
+                        <span data-testid="track-countdown-speed">
+                          rider at {Math.round(tracking.speedMs * 3.6)} km/h
+                        </span>
+                      )}
+                      <span>updates live as the rider moves</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-3">
                   {data.rider ? (
                     <LiveRiderMap rider={data.rider} destination={data.destination} />
