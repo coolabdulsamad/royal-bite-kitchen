@@ -3,15 +3,18 @@ import { useNavigate } from "react-router";
 import {
   Bike,
   Clock,
+  Download,
   Flame,
   MapPin,
   MessageCircle,
   Phone,
   Search,
   ShoppingBag,
+  Smartphone,
   X,
 } from "lucide-react";
 import QRCode from "qrcode";
+import { isStandaloneApp } from "@/lib/standalone";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../api/router";
 import { trpc } from "@/providers/trpc";
@@ -299,6 +302,25 @@ export default function HomePage() {
       {data?.whatsappNumber && (
         <section className="px-5 pt-6 md:px-8" data-testid="home-whatsapp">
           <WhatsappCard number={data.whatsappNumber} businessName={data.businessName} />
+        </section>
+      )}
+
+      {/* Get-the-app banner (hidden inside the installed app itself) */}
+      {!isStandaloneApp() && (
+        <section className="px-5 pt-6 md:px-8" data-testid="home-get-app">
+          <button
+            type="button"
+            onClick={() => navigate("/get-app")}
+            className="flex w-full items-center gap-3 rounded-2xl p-4 text-left"
+            style={{ background: `linear-gradient(135deg, ${APP.purple}, ${APP.nightSoft})`, color: APP.cream }}
+          >
+            <Smartphone className="h-6 w-6 shrink-0" style={{ color: APP.gold }} />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">Get the Royal Bite app</p>
+              <p className="text-xs opacity-80">Faster ordering on Android & iPhone</p>
+            </div>
+            <Download className="h-4 w-4 shrink-0 opacity-80" />
+          </button>
         </section>
       )}
 

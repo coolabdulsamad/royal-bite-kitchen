@@ -1,8 +1,22 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "com.royalbiteskitchen.twa",
-        "sha256_cert_fingerprints": ["F5:63:72:AE:1A:39:C7:E4:CB:4D:8F:0C:DB:EA:18:E4:40:0B:A7:8C:07:E4:B1:9F:A4:C5:8A:23:AF:12:28:C1"]
-      }
-    }]
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.royalbiteskitchen.twa",
+      "sha256_cert_fingerprints": [
+        "F5:63:72:AE:1A:39:C7:E4:CB:4D:8F:0C:DB:EA:18:E4:40:0B:A7:8C:07:E4:B1:9F:A4:C5:8A:23:AF:12:28:C1"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.royalbiteskitchen.pos",
+      "sha256_cert_fingerprints": [
+        "08:6C:F3:69:98:33:92:26:98:98:55:02:BB:F7:E1:CF:B6:75:7A:B0:FB:3D:80:E0:C0:50:85:3E:88:28:5B:20"
+      ]
+    }
+  }
+]

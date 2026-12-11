@@ -7,6 +7,7 @@ import { AppSplash, WelcomePage, WELCOMED_KEY } from "@/components/AppLaunch";
 import { isStandaloneApp } from "@/lib/standalone";
 import { ALL_NAV_ITEMS } from "@/lib/nav";
 import Login from "@/pages/Login";
+import GetAppPage from "@/pages/GetApp";
 import ShopHomePage from "@/pages/order/HomePage";
 import ShopCartPage from "@/pages/order/CartPage";
 import ShopOrdersPage from "@/pages/order/OrdersPage";
@@ -71,6 +72,7 @@ export default function App() {
       {standalone && <AppSplash />}
       <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/get-app" element={<GetAppPage />} />
       <Route path="/display" element={<DisplayPage />} />
       {/* Public customer shop — no staff login */}
       <Route path="/order" element={<ShopHomePage />} />
