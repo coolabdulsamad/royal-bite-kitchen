@@ -100,14 +100,29 @@ export default function MapPicker({
     if (!el || mapRef.current) return;
 
     const start: [number, number] = initial ? [initial.lat, initial.lng] : ABUJA;
-    const map = L.map(el, { zoomControl: true }).setView(start, initial ? 17 : 15);
-    L.tileLayer(
+    const map = L.map(el, { zoomControl: true, maxZoom: 22 }).setView(start, initial ? 17 : 15);
+    // maxNativeZoom scales the level-19 street tiles when zooming closer,
+    // instead of Leaflet going blank past zoom 19 (the blank-map bug).
+    const tileOpts: L.TileLayerOptions = {
+      attribution: "Tiles &copy; Esri — Source: Esri, DeLorme, NAVTEQ",
+      maxZoom: 22,
+      maxNativeZoom: 19,
+    };
+    const tiles = L.tileLayer(
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-      {
-        attribution: "Tiles &copy; Esri — Source: Esri, DeLorme, NAVTEQ",
-        maxZoom: 19,
-      },
+      tileOpts,
     ).addTo(map);
+    let tileErrors = 0;
+    tiles.on("tileerror", () => {
+      tileErrors += 1;
+      if (tileErrors === 4) {
+        map.removeLayer(tiles);
+        L.tileLayer(
+          "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+          tileOpts,
+        ).addTo(map);
+      }
+    });
 
     const marker = L.marker(start, {
       draggable: true,

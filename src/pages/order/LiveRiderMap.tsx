@@ -17,6 +17,40 @@ export interface MapPoint {
 
 const ABUJA: [number, number] = [9.0765, 7.3986]; // Kuchiika, Abuja
 
+const ESRI_TILES =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+const ESRI_TILES_MIRROR =
+  "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+
+/**
+ * Street tiles with the two guards this map was missing (v61):
+ *  - maxNativeZoom: the Esri street map's sharpest native level is 19, but
+ *    when the rider is a few metres away the map zooms to 21+. Without this,
+ *    Leaflet requests NO tiles past 19 and the map renders as a blank beige
+ *    box with only the pins — exactly the bug reported. maxNativeZoom scales
+ *    the level-19 tiles up instead, so streets stay visible at any zoom.
+ *  - mirror fallback: if the main Esri host errors (network hiccup), swap to
+ *    its services.arcgisonline.com mirror instead of leaving an empty map.
+ */
+function addStreetTiles(map: L.Map) {
+  const opts: L.TileLayerOptions = {
+    attribution: "Tiles &copy; Esri — Source: Esri, DeLorme, NAVTEQ",
+    maxZoom: 22,
+    maxNativeZoom: 19,
+  };
+  const layer = L.tileLayer(ESRI_TILES, opts).addTo(map);
+  let errors = 0;
+  let swapped = false;
+  layer.on("tileerror", () => {
+    errors += 1;
+    if (!swapped && errors >= 4) {
+      swapped = true;
+      map.removeLayer(layer);
+      L.tileLayer(ESRI_TILES_MIRROR, opts).addTo(map);
+    }
+  });
+}
+
 /** Moving rider dot — purple, ringed, like the big delivery apps. */
 function riderIcon() {
   return L.divIcon({
@@ -68,14 +102,8 @@ export default function LiveRiderMap({
       : rider
         ? [rider.lat, rider.lng]
         : ABUJA;
-    const map = L.map(el, { zoomControl: true, scrollWheelZoom: false }).setView(start, 14);
-    L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-      {
-        attribution: "Tiles &copy; Esri — Source: Esri, DeLorme, NAVTEQ",
-        maxZoom: 19,
-      },
-    ).addTo(map);
+    const map = L.map(el, { zoomControl: true, scrollWheelZoom: false, maxZoom: 22 }).setView(start, 14);
+    addStreetTiles(map);
     mapRef.current = map;
     return () => {
       map.remove();
@@ -127,8 +155,10 @@ export default function LiveRiderMap({
       }
       if (!fittedRef.current) {
         // First fix: frame both ends of the trip so the customer sees the
-        // whole picture, then follow the rider as they move.
-        map.fitBounds(L.latLngBounds([pos, destPos]).pad(0.3));
+        // whole picture, then follow the rider as they move. maxZoom caps
+        // the frame at street level — without it, a rider standing 10 m from
+        // the customer zooms to ~21 and the map goes blank.
+        map.fitBounds(L.latLngBounds([pos, destPos]).pad(0.4), { maxZoom: 17 });
         fittedRef.current = true;
       } else if (!map.getBounds().pad(-0.1).contains(pos)) {
         map.panTo(pos);

@@ -300,3 +300,22 @@ a,
 li {
   overflow-wrap: break-word;
 }
+
+/* ============================================================
+   v61 — live map polish
+   - Warm brand-toned backdrop while street tiles load (instead of
+     Leaflet's default flat grey), matching the shop's cream theme.
+   - Inherit the app font for zoom controls / attribution.
+   ============================================================ */
+.leaflet-container {
+  background: #efe7d7;
+  font-family: inherit;
+}
+
+.leaflet-container .leaflet-control-zoom a {
+  color: #3a2150;
+}
+
+.leaflet-container .leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.82);
+}
