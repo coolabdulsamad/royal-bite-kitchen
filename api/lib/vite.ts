@@ -9,6 +9,16 @@ type App = Hono<{ Bindings: HttpBindings }>;
 export function serveStaticFiles(app: App) {
   const distPath = path.resolve(import.meta.dirname, "../dist/public");
 
+  // Android App Links (TWA) — must be served as JSON; dotfolders can be
+  // skipped by static middleware, so serve it explicitly.
+  app.get("/.well-known/assetlinks.json", (c) => {
+    const file = path.resolve(distPath, ".well-known/assetlinks.json");
+    if (!fs.existsSync(file)) return c.json({ error: "Not Found" }, 404);
+    return c.body(fs.readFileSync(file), 200, {
+      "Content-Type": "application/json",
+    });
+  });
+
   app.use("*", serveStatic({ root: "./dist/public" }));
 
   app.notFound((c) => {

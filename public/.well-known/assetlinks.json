@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.royalbiteskitchen.twa",
+        "sha256_cert_fingerprints": ["F5:63:72:AE:1A:39:C7:E4:CB:4D:8F:0C:DB:EA:18:E4:40:0B:A7:8C:07:E4:B1:9F:A4:C5:8A:23:AF:12:28:C1"]
+      }
+    }]
