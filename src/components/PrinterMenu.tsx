@@ -92,7 +92,7 @@ export function PrinterMenu() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-80 border border-royal-line bg-royal-bgsoft shadow-[0_16px_50px_rgba(0,0,0,0.5)]">
+        <div className="fixed inset-x-3 top-[4.25rem] z-50 border border-royal-line bg-royal-bgsoft shadow-[0_16px_50px_rgba(0,0,0,0.5)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-80">
           <div className="flex items-center justify-between border-b border-royal-line px-4 py-3">
             <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-royal-accent">
               Receipt printer

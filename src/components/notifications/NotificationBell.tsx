@@ -123,7 +123,7 @@ export function NotificationBell() {
       {open && (
         <div
           data-testid="notif-panel"
-          className="absolute right-0 top-full z-50 mt-2 w-96 max-w-[calc(100vw-2rem)] border border-royal-line bg-royal-panel shadow-2xl"
+          className="fixed inset-x-3 top-[4.25rem] z-50 border border-royal-line bg-royal-panel shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 sm:max-w-[calc(100vw-2rem)]"
         >
           <p className="border-b border-royal-line px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.25em] text-royal-accent">
             Notifications

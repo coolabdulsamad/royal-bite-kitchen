@@ -105,7 +105,7 @@ export function SyncMenu() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-11 z-50 w-80 rounded-2xl border bg-popover p-3 shadow-xl">
+        <div className="fixed inset-x-3 top-[4.25rem] z-50 rounded-2xl border bg-popover p-3 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-80">
           <div className="mb-2 flex items-center justify-between">
             <div className="text-sm font-bold">Sync status</div>
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setOpen(false)}>

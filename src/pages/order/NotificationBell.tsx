@@ -111,7 +111,7 @@ export default function NotificationBell() {
 
       {open && customer && (
         <div
-          className="absolute right-0 top-11 z-50 w-[21rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl bg-white shadow-[0_16px_50px_rgba(36,16,51,0.28)]"
+          className="fixed inset-x-3 top-[4.25rem] z-50 overflow-hidden rounded-2xl bg-white shadow-[0_16px_50px_rgba(36,16,51,0.28)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[21rem] sm:max-w-[calc(100vw-2rem)]"
           style={{ border: `1px solid ${APP.cream}` }}
           data-testid="notif-panel"
         >
