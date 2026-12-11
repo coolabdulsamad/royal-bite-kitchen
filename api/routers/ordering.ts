@@ -23,6 +23,8 @@ import {
   toInstagramSettings,
   toOrderingSettings,
   toPaystackSettings,
+  toSmsSettings,
+  DEFAULT_SMS_SETTINGS,
   toWhatsappSettings,
   whatsappIsLive,
   type SettingKey,
@@ -311,6 +313,75 @@ export const orderingRouter = createRouter({
         .from(settings);
       const transfer = toBankTransferSettings(rows);
       return { ...transfer, ready: bankTransferIsReady(transfer) };
+    }),
+
+  /**
+   * SMS provider for customer login OTP codes — SUPERADMIN ONLY. The Termii
+   * API key is write-only: reads return it masked (last 4), and saving with
+   * a blank key keeps the stored one.
+   */
+  smsSettings: superadminProcedure.query(async () => {
+    const db = getDb();
+    const rows = await db
+      .select({ key: settings.key, value: settings.value })
+      .from(settings);
+    const sms = toSmsSettings(rows);
+    return {
+      provider: sms.provider,
+      senderId: sms.senderId,
+      termiiApiKeyMasked: maskSecret(sms.termiiApiKey),
+      ready: sms.provider === "termii" && sms.termiiApiKey.length > 10,
+    };
+  }),
+
+  updateSmsSettings: superadminProcedure
+    .input(
+      z.object({
+        provider: z.enum(["none", "termii"]),
+        termiiApiKey: z.string().trim().max(120),
+        senderId: z.string().trim().max(11),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const db = getDb();
+      const rows = await db
+        .select({ key: settings.key, value: settings.value })
+        .from(settings);
+      const existing = toSmsSettings(rows);
+      if (input.provider === "termii" && !input.termiiApiKey && !existing.termiiApiKey) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Paste your Termii API key to switch on real SMS codes",
+        });
+      }
+      const senderId = (input.senderId || DEFAULT_SMS_SETTINGS.senderId).slice(0, 11);
+      const pairs: [SettingKey, string][] = [
+        ["sms_provider", input.provider],
+        ["sms_sender_id", senderId],
+      ];
+      if (input.termiiApiKey) pairs.push(["sms_termii_api_key", input.termiiApiKey]);
+      for (const [key, value] of pairs) {
+        await db
+          .insert(settings)
+          .values({ key, value, updatedById: ctx.staff.sub })
+          .onDuplicateKeyUpdate({ set: { value, updatedById: ctx.staff.sub } });
+      }
+      void logEvent(db, {
+        actor: ctx.staff,
+        action: "ordering.sms_settings",
+        entityType: "settings",
+        detail: `SMS provider set to ${input.provider}${input.termiiApiKey ? " (new Termii key saved)" : ""}`,
+      });
+      const fresh = await db
+        .select({ key: settings.key, value: settings.value })
+        .from(settings);
+      const sms = toSmsSettings(fresh);
+      return {
+        provider: sms.provider,
+        senderId: sms.senderId,
+        termiiApiKeyMasked: maskSecret(sms.termiiApiKey),
+        ready: sms.provider === "termii" && sms.termiiApiKey.length > 10,
+      };
     }),
 
   /**

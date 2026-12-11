@@ -8,6 +8,7 @@ import {
   Globe,
   Instagram,
   KeyRound,
+  MessageSquareText,
   Landmark,
   Loader2,
   MessageCircle,
@@ -1540,6 +1541,130 @@ function BankTransferSection() {
  * Until a live id is stored, the shop shows an honest "at launch" state on
  * the Google button. Superadmin only.
  */
+function SmsOtpSection() {
+  const utils = trpc.useUtils();
+  const query = trpc.ordering.smsSettings.useQuery();
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [provider, setProvider] = useState<"none" | "termii" | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [senderId, setSenderId] = useState<string | null>(null);
+
+  const data = query.data;
+  const save = trpc.ordering.updateSmsSettings.useMutation({
+    onSuccess: () => {
+      void utils.ordering.smsSettings.invalidate();
+      setApiKey("");
+      setNotice({ kind: "ok", text: "SMS settings saved." });
+    },
+    onError: (err) => setNotice({ kind: "err", text: err.message }),
+  });
+
+  if (!data) {
+    return (
+      <div className="mt-12 border border-royal-line p-6" data-testid="sms-otp-section">
+        <p className={`${sectionTitle} flex items-center gap-2`}>
+          <MessageSquareText className="h-3.5 w-3.5" /> Customer login codes (SMS)
+        </p>
+        <p className="mt-4 flex items-center gap-2 text-sm text-royal-dim">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        </p>
+      </div>
+    );
+  }
+
+  const vProvider = provider ?? data.provider;
+  const vSenderId = senderId ?? data.senderId;
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    save.mutate({ provider: vProvider, termiiApiKey: apiKey, senderId: vSenderId });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-12 border border-royal-line p-6"
+      data-testid="sms-otp-section"
+    >
+      <p className={`${sectionTitle} flex items-center gap-2`}>
+        <MessageSquareText className="h-3.5 w-3.5" /> Customer login codes (SMS)
+      </p>
+      <p className="mt-3 max-w-2xl text-sm leading-6 text-royal-dim">
+        Customers sign in to the shop with a 6-digit code sent to their phone.
+        Without a provider the code only shows in test mode — connect{" "}
+        <span className="text-royal-cream">Termii</span> (termii.com) to send
+        real SMS.{" "}
+        {data.ready ? (
+          <span className="text-emerald-400">Live — customers receive real SMS codes.</span>
+        ) : (
+          <span className="text-amber-300">
+            Test mode — codes are not sent by SMS yet.
+          </span>
+        )}
+      </p>
+
+      <div className="mt-6 grid gap-6 md:grid-cols-3">
+        <div>
+          <label className={labelCls} htmlFor="sms-provider">Provider</label>
+          <select
+            id="sms-provider"
+            data-testid="sms-provider"
+            className={inputCls}
+            value={vProvider}
+            onChange={(e) => setProvider(e.target.value as "none" | "termii")}
+          >
+            <option value="none">None (test mode)</option>
+            <option value="termii">Termii</option>
+          </select>
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="sms-api-key">
+            Termii API key{data.termiiApiKeyMasked ? ` (saved: ${data.termiiApiKeyMasked})` : ""}
+          </label>
+          <input
+            id="sms-api-key"
+            data-testid="sms-api-key"
+            className={inputCls}
+            type="password"
+            autoComplete="off"
+            placeholder={data.termiiApiKeyMasked ? "Leave blank to keep saved key" : "Paste API key"}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+        </div>
+        <div>
+          <label className={labelCls} htmlFor="sms-sender-id">Sender ID (max 11 letters)</label>
+          <input
+            id="sms-sender-id"
+            data-testid="sms-sender-id"
+            className={inputCls}
+            maxLength={11}
+            value={vSenderId}
+            onChange={(e) => setSenderId(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="mt-6 flex items-center gap-4">
+        <button
+          type="submit"
+          disabled={save.isPending}
+          className="border border-royal-accent bg-royal-accent/10 px-6 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-royal-accent transition-colors hover:bg-royal-accent hover:text-white disabled:opacity-50"
+          data-testid="sms-save"
+        >
+          {save.isPending ? "Saving…" : "Save SMS settings"}
+        </button>
+        {notice && (
+          <p className={`text-xs ${notice.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}>
+            {notice.text}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
+
 function GoogleAuthSection() {
   const utils = trpc.useUtils();
   const query = trpc.ordering.googleAuthSettings.useQuery();
@@ -1808,6 +1933,7 @@ function SettingsForm({ initial }: { initial: SettingsData }) {
 
       {/* bank transfer at checkout — superadmin only */}
       {user?.role === "superadmin" && <BankTransferSection />}
+      {user?.role === "superadmin" && <SmsOtpSection />}
 
       {/* customer Google sign-in — superadmin only */}
       {user?.role === "superadmin" && <GoogleAuthSection />}

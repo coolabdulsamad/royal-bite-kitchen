@@ -260,3 +260,43 @@ select option:disabled {
   background-color: #ffffff;
   color: #141313;
 }
+
+/* ---------------------------------------------------------------------------
+   Mobile hardening (v60)
+   1. iOS Safari auto-zooms the whole page when an input's font is under
+      16px — and stays zoomed, which is what makes pages look "cut off"
+      after typing. Force 16px on form fields at phone widths.
+   2. Never let any element push the page wider than the viewport.
+--------------------------------------------------------------------------- */
+html,
+body {
+  overflow-x: clip;
+}
+
+@media (max-width: 768px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+span,
+a,
+li {
+  overflow-wrap: break-word;
+}
