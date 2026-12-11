@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AppShell } from "@/components/shell/AppShell";
 import { RequireAuth } from "@/components/shell/RequireAuth";
+import { AppSplash, WelcomePage, WELCOMED_KEY } from "@/components/AppLaunch";
+import { isStandaloneApp } from "@/lib/standalone";
 import { ALL_NAV_ITEMS } from "@/lib/nav";
 import Login from "@/pages/Login";
 import ShopHomePage from "@/pages/order/HomePage";
@@ -45,9 +48,28 @@ function gated(path: string, page: ReactNode) {
   return <RequireAuth item={item}>{page}</RequireAuth>;
 }
 
+/**
+ * Installed-app entry: first launch shows the welcome page; after that the
+ * bare path goes straight into the shop. Browsers always go to the shop.
+ */
+function RootEntry() {
+  const [welcomed] = useState(() => {
+    try {
+      return localStorage.getItem(WELCOMED_KEY) === "1";
+    } catch {
+      return true;
+    }
+  });
+  if (isStandaloneApp() && !welcomed) return <WelcomePage />;
+  return <Navigate to="/order" replace />;
+}
+
 export default function App() {
+  const [standalone] = useState(() => isStandaloneApp());
   return (
-    <Routes>
+    <>
+      {standalone && <AppSplash />}
+      <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/display" element={<DisplayPage />} />
       {/* Public customer shop — no staff login */}
@@ -66,7 +88,7 @@ export default function App() {
       <Route path="/order/pay/confirm" element={<PayConfirmPage />} />
       <Route path="/order/pay/dev" element={<DevPayPage />} />
       {/* Bare domain lands customers straight in the shop — staff use /login */}
-      <Route path="/" element={<Navigate to="/order" replace />} />
+      <Route path="/" element={<RootEntry />} />
       <Route
         element={
           <RequireAuth>
@@ -96,6 +118,7 @@ export default function App() {
         <Route path="/permissions" element={gated("/permissions", <PermissionsPage />)} />
       </Route>
       <Route path="*" element={<Navigate to="/order" replace />} />
-    </Routes>
+      </Routes>
+    </>
   );
 }

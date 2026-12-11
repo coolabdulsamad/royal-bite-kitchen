@@ -1,17 +1,54 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { CircleHelp, X } from "lucide-react";
 import { guideFor } from "@/lib/pageGuideContent";
+
+type Pos = { x: number; y: number };
+
+const SIZE = 48; // h-12 w-12
+const MARGIN = 8;
+
+function storageKey(variant: string) {
+  return `rbk_pageguide_pos_${variant}`;
+}
+
+function clamp(pos: Pos): Pos {
+  const maxX = window.innerWidth - SIZE - MARGIN;
+  const maxY = window.innerHeight - SIZE - MARGIN;
+  return {
+    x: Math.min(Math.max(pos.x, MARGIN), Math.max(maxX, MARGIN)),
+    y: Math.min(Math.max(pos.y, MARGIN), Math.max(maxY, MARGIN)),
+  };
+}
+
+function loadPos(variant: string): Pos | null {
+  try {
+    const raw = localStorage.getItem(storageKey(variant));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Pos;
+    if (typeof parsed?.x !== "number" || typeof parsed?.y !== "number") return null;
+    return clamp(parsed);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Floating "explain this page" button — mounted once in each app shell.
  * Opens a panel that walks through everything on the current page:
  * what each area and button does. Content lives in pageGuideContent.ts,
  * matched by route.
+ *
+ * The button is draggable (press and move); its position is remembered
+ * per shell (staff/shop) in localStorage. A tap (no movement) opens the guide.
  */
 export default function PageGuide({ variant = "staff" }: { variant?: "staff" | "shop" }) {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<Pos | null>(() =>
+    typeof window === "undefined" ? null : loadPos(variant),
+  );
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const guide = guideFor(pathname);
 
   // Close on Escape.
@@ -29,20 +66,78 @@ export default function PageGuide({ variant = "staff" }: { variant?: "staff" | "
     setOpen(false);
   }, [pathname]);
 
-  const position =
+  // Keep the button on screen when the window is resized.
+  useEffect(() => {
+    if (!pos) return;
+    const onResize = () => setPos((p) => (p ? clamp(p) : p));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [pos]);
+
+  const defaultPosition =
     variant === "shop"
       ? "bottom-24 right-4 md:bottom-8 md:right-8"
       : "bottom-6 right-6";
+
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return; // tap threshold
+    drag.moved = true;
+    setPos(clamp({ x: drag.originX + dx, y: drag.originY + dy }));
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (drag.moved) {
+      // Persist the dropped position.
+      setPos((p) => {
+        if (p) {
+          try {
+            localStorage.setItem(storageKey(variant), JSON.stringify(p));
+          } catch {
+            /* ignore */
+          }
+        }
+        return p;
+      });
+    } else {
+      setOpen(true);
+    }
+  };
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => (dragRef.current = null)}
         aria-label={`Explain this page: ${guide.title}`}
-        title="What does this page do?"
-        className={`fixed ${position} z-40 flex h-12 w-12 items-center justify-center rounded-full text-white shadow-[0_8px_24px_rgba(36,16,51,0.45)] transition-transform hover:scale-105`}
-        style={{ background: "linear-gradient(135deg, #9333EA, #6607A5)" }}
+        title="What does this page do? (drag to move)"
+        className={`fixed ${pos ? "" : defaultPosition} z-40 flex h-12 w-12 touch-none items-center justify-center rounded-full text-white shadow-[0_8px_24px_rgba(36,16,51,0.45)] transition-transform hover:scale-105`}
+        style={{
+          background: "linear-gradient(135deg, #9333EA, #6607A5)",
+          ...(pos ? { left: pos.x, top: pos.y } : {}),
+        }}
         data-testid="page-guide-button"
       >
         <CircleHelp className="h-6 w-6" />
